@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { deriveKey, encryptBytes, KDF_ITERATIONS } from '../src/crypto.js';
+import { deriveKey, encryptBytes, decryptBytes, KDF_ITERATIONS } from '../src/crypto.js';
 import { curriculum } from './curriculum.mjs';
 
 const root = process.cwd();
@@ -56,11 +56,13 @@ async function addAsset(file) {
   return id;
 }
 function classification(source, rel) {
+  if (/^docs\/(product-manager-tech|computer-science)\//.test(rel)) return { category: 'pm', track: 'pm', topic: '产品经理技术基础' };
+  if (/^docs\/vertical\//.test(rel)) return { category: 'practice', track: 'pm', topic: '行业与业务场景' };
   if (/^docs\/tools\/(design-tools|pm-workbench|misc)/.test(rel)) return { category: 'tools', track: 'pm', topic: '产品工具' };
   if (/^docs\/(tools|05-resources)\/|^templates\//.test(rel)) return { category: 'tools', track: 'ai', topic: '工具与资源' };
   if (/^docs\/(job|04-interview)\//.test(rel)) return { category: 'interview', track: 'pm', topic: '面试与求职' };
-  if (/^docs\/(practice|cases|03-case-studies)\/|\/(vibe-coding|practice)\/|^assets\//.test(rel)) return { category: 'practice', track: 'ai', topic: '项目与案例' };
-  if (/^docs\/(pm|management|business|intro|00-roadmap|02-pm-skills)\//.test(rel)) return { category: 'pm', track: 'pm', topic: /business|management|strategy|monetization/.test(rel) ? '商业与经营' : /design|prd/.test(rel) ? '产品设计' : /data-analysis/.test(rel) ? '数据分析' : '产品方法' };
+  if (/^docs\/(practice|case|cases|03-case-studies)\/|\/(vibe-coding|practice)\/|^assets\//.test(rel)) return { category: 'practice', track: 'ai', topic: '项目与案例' };
+  if (/^docs\/(pm|product-manager|management|business|intro|00-roadmap|02-pm-skills)\//.test(rel)) return { category: 'pm', track: 'pm', topic: /business|management|strategy|monetization/.test(rel) ? '商业与经营' : /design|prd/.test(rel) ? '产品设计' : /data-analysis/.test(rel) ? '数据分析' : '产品方法' };
   return { category: 'ai', track: 'ai', topic: /rag/.test(rel) ? 'RAG 与知识库' : /agent/.test(rel) ? '智能体与工作流' : /prompt|context/.test(rel) ? '提示词与上下文' : /eval/.test(rel) ? '评测与迭代' : /tech/.test(rel) ? '技术与工程' : 'AI 基础' };
 }
 const sources = [
@@ -209,7 +211,13 @@ const staged = path.join(localDir, 'encrypted-data');
 await fs.rm(staged, { recursive: true, force: true });
 await fs.mkdir(path.join(staged, 'assets'), { recursive: true });
 for (const [id, asset] of Object.entries(assets)) {
-  await fs.writeFile(path.join(staged, 'assets', `${id}.bin`), await encryptBytes(key, await fs.readFile(asset.path), `asset:${id}`));
+  const original = await fs.readFile(asset.path);
+  let bytes;
+  try {
+    const previous = await fs.readFile(path.join(root, 'public/data/assets', `${id}.bin`));
+    if (Buffer.from(await decryptBytes(key, previous, `asset:${id}`)).equals(original)) bytes = previous;
+  } catch { /* A new image or changed key requires fresh encryption. */ }
+  await fs.writeFile(path.join(staged, 'assets', `${id}.bin`), bytes || await encryptBytes(key, original, `asset:${id}`));
 }
 const encrypted = await encryptBytes(key, gzipSync(JSON.stringify(library)), 'library:v1');
 const libraryName = `library-${createHash('sha256').update(encrypted).digest('hex').slice(0, 16)}.bin`;
