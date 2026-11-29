@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { knowledgeDefinitions, coreKnowledgeLinks, buildQuestionKnowledge, contentType } from '../scripts/question-knowledge.mjs';
+import { knowledgeDefinitions, coreKnowledgeLinks, primaryQuestionLinks, buildQuestionKnowledge, contentType } from '../scripts/question-knowledge.mjs';
 import { emptyProgress, validateProgress, mergeProgress } from '../src/progress.js';
 import { searchArticles } from '../src/search.js';
 
 function fixtures() {
   const originals = new Map();
   for (const concept of knowledgeDefinitions) for (const reading of concept.readings) {
-    if (!originals.has(reading.key)) originals.set(reading.key,{id:reading.key,pathKey:reading.key,title:'知识教材',sourcePath:reading.key,category:'pm',markdown:'# 完整教材\n'});
+    if (!originals.has(reading.key)) originals.set(reading.key,{id:reading.key,pathKey:reading.key,title:'知识教材',sourcePath:reading.key,source:reading.key.startsWith('feishu/')?'feishu-knowledge':'aipm',category:'pm',markdown:'# 完整教材\n'});
     const article = originals.get(reading.key);
     if (!article.markdown.includes(`## ${reading.section}\n`)) article.markdown += `\n## ${reading.section}\n\n完整解释及条件。\n`;
   }
@@ -16,15 +16,17 @@ function fixtures() {
     const pathKey = ref.kind === 'lesson' ? `lesson-${ref.number}` : `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source,ref.original]))}`;
     return {id:pathKey,pathKey,kind:ref.kind,questionNo:ref.number || ref.original,track:ref.kind==='lesson'?'pm':'ai',source:'fixture',title:'测试问题',category:'interview',markdown:'# 问题\n\n完整答案，保留最后一段。',answerMarkdown:ref.kind==='question'?'完整答案，保留最后一段。':undefined};
   });
-  const articles = [...originals.values(),...questions,{...questions[0],id:'other',pathKey:'other',questionNo:999,title:'如何做用户研究？',topic:'用户研究'}];
+  const primary=primaryQuestionLinks.map(([block])=>({id:`feishu/ai-pm-interview-290/${block}`,pathKey:`feishu/ai-pm-interview-290/${block}`,kind:'feishu-question',source:'feishu-interview',questionNo:1,chapter:'一、项目',title:'题目',track:'ai',category:'interview',markdown:'## 题目\n完整原文'}));
+  const articles = [...originals.values(),...questions,...primary,{...questions[0],id:'other',pathKey:'other',questionNo:999,title:'如何做用户研究？',topic:'用户研究'}];
   articles.forEach(article=>article.contentType=contentType(article));
   return {articles,core:questions.map(q=>q.id)};
 }
 
 test('知识链接定位真实标题；核心逐题关联，其他题按主题提示；坏链接与面试答案拒绝导入', () => {
   const {articles,core} = fixtures(), result=buildQuestionKnowledge(articles,core);
-  assert.equal(result.concepts.length,22);
-  assert.equal(result.concepts.flatMap(c=>c.readings).length,45);
+  assert.equal(result.concepts.length,27);
+  assert(result.concepts.filter(c=>c.track==='ai').every(c=>c.readings.filter(r=>!r.supplement).every(r=>r.id.startsWith('feishu/ai-pm-knowledge-base/'))));
+  assert.equal(result.concepts.flatMap(c=>c.readings).length,77);
   assert(core.every(id=>result.links[id].mode==='curated'));
   assert.equal(result.links.other.mode,'topic');
   assert.deepEqual(result.links.other.concepts,['research','priority']);

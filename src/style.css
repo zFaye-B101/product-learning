@@ -31,3 +31,5 @@
 .interview-answer summary{cursor:pointer;font-weight:500;color:var(--blue)}
 .article-content .interview-answer[open] summary{margin-bottom:18px}
 @media(max-width:740px){.interview-home{align-items:flex-start;flex-direction:column;gap:18px}.interview-collections{grid-template-columns:1fr;gap:20px}.interview-start{gap:14px 20px}.interview-home p,.interview-collections span{font-size:14px}}
+
+.diagram-expanded .diagram-canvas svg{width:var(--diagram-width)!important;max-width:none!important}.diagram-size{display:block;margin:5px 0 10px}.diagram-canvas{overflow:auto}.diagram-canvas svg{display:block}

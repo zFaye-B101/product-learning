@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import texmath from 'markdown-it-texmath';
 import katex from 'katex';
+import { diagramSource } from './diagram-source.js';
 export const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function normalizeMarkdown(source) {
   const lines = source.split('\n'), out = [];
@@ -63,18 +64,23 @@ let mermaidPromise, diagramSequence = 0;
 export async function renderDiagrams(container, diagrams) {
   if (!diagrams.length) return;
   mermaidPromise ||= import('mermaid').then(({ default: mermaid }) => {
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'neutral', fontFamily: 'system-ui, sans-serif', flowchart: { htmlLabels: false }, maxTextSize: 60000 });
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'neutral', fontFamily: 'system-ui, sans-serif', htmlLabels: false, maxTextSize: 60000 });
     return mermaid;
   });
   const mermaid = await mermaidPromise;
   for (const element of container.querySelectorAll('[data-diagram]')) {
     if (!element.isConnected) return;
-    const code = diagrams[Number(element.dataset.diagram)].replace(/%%\{[\s\S]*?\}%%/g, '').replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '');
+    const code = diagramSource(diagrams[Number(element.dataset.diagram)]);
     const canvas = element.querySelector('.diagram-canvas');
     try {
       const { svg } = await mermaid.render(`study-diagram-${++diagramSequence}`, code);
       if (!element.isConnected) return;
       canvas.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['foreignObject', 'script', 'image', 'a'] });
+      const image=canvas.querySelector('svg'), width=image?.viewBox.baseVal.width;
+      if (width) image.style.setProperty('--diagram-width',`${width}px`);
+      const button=document.createElement('button');button.className='text-button diagram-size';button.type='button';button.textContent='放大图表';button.setAttribute('aria-pressed','false');
+      button.onclick=()=>{const expanded=element.classList.toggle('diagram-expanded');button.textContent=expanded?'适应宽度':'放大图表';button.setAttribute('aria-pressed',String(expanded));};
+      canvas.after(button);
     } catch { canvas.textContent = '原文图表语法暂不兼容，可展开下方源代码阅读。'; }
   }
 }

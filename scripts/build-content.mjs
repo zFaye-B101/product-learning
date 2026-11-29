@@ -7,6 +7,7 @@ import { curriculum } from './curriculum.mjs';
 import { interviewSources, loadInterviewContent } from './interview-content.mjs';
 import { buildTwoWeekRoute } from './two-week-route.mjs';
 import { buildQuestionKnowledge, contentType } from './question-knowledge.mjs';
+import { feishuQuestionMetadata, practiceTrack } from '../src/content-policy.js';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -69,10 +70,10 @@ function classification(source, rel) {
   return { category: 'ai', track: 'ai', topic: /rag/.test(rel) ? 'RAG 与知识库' : /agent/.test(rel) ? '智能体与工作流' : /prompt|context/.test(rel) ? '提示词与上下文' : /eval/.test(rel) ? '评测与迭代' : /tech/.test(rel) ? '技术与工程' : 'AI 基础' };
 }
 const sources = [
-  { id: 'aipm', name: 'AIPM 主资料库', author: 'AI-PM-Wiki 及贡献者', url: 'https://github.com/AI-PM-Wiki/AIPM', license: 'CC BY-SA 4.0 / SATA；特殊内容遵循原许可', date: '2026-11-17', dir: path.join(shared, '找工作资料/产品经理/参考资料/AI-PM-Wiki-AIPM') },
+  { id: 'aipm', name: 'AIPM 补充资料库', author: 'AI-PM-Wiki 及贡献者', url: 'https://github.com/AI-PM-Wiki/AIPM', license: 'CC BY-SA 4.0 / SATA；特殊内容遵循原许可', date: '2026-11-17', dir: path.join(shared, '找工作资料/产品经理/参考资料/AI-PM-Wiki-AIPM') },
   { id: 'aipm-wiki', name: 'AIPM 学习与实践', author: 'archlizheng / 破壁 BreakingWall', url: 'https://github.com/archlizheng/AIPM-Wiki', license: 'CC BY-NC-SA 4.0', date: '2026-10-18', dir: path.join(shared, '找工作资料/产品经理/参考资料/archlizheng-AIPM-Wiki') },
-  { id: 'feishu-knowledge', name: '飞书 AI 产品知识库', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
-  { id: 'feishu-interview', name: '飞书面试 290 题', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
+  { id: 'feishu-knowledge', name: 'AI产品经理（知识星球）', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
+  { id: 'feishu-interview', name: 'AI产品经理真面试290题', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
   { id: 'feishu-linked', name: '飞书实操与扩展', author: '各原始资料作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
   ...interviewSources(shared),
   { id: 'personal-projects', name: '个人项目与决策记录', author: '项目参与者', license: '个人学习与求职材料', date: '2026-11-29', url: 'https://github.com/zFaye-B101/shared', repositoryPath: '找工作资料/产品经理/02-项目案例', dir: path.join(shared, '找工作资料/产品经理/02-项目案例') },
@@ -156,7 +157,7 @@ for (const dir of feishuDirs) {
     const category = sourceId === 'feishu-interview' ? 'interview' : sourceId === 'feishu-linked' ? 'practice' : /^(8|10|15)、/.test(section.chapter) ? 'pm' : /^(18|19)、/.test(section.chapter) ? 'tools' : /^(6|14|17)、/.test(section.chapter) ? 'practice' : /^12、/.test(section.chapter) ? 'interview' : 'ai';
     const track = category === 'pm' || (sourceId === 'feishu-interview' && !/^[三四]、/.test(section.chapter)) ? 'pm' : 'ai';
     const id = stableId(`${baseName}/${section.start}`);
-    articles.push({ id, title: section.title, markdown, source: sourceId, sourcePath: path.relative(shared, blocksPath), origin: meta.url || '', chapter: section.chapter, category, track, topic: section.chapter.replace(/^[\d一二三四五六七八九十]+[、.]/, ''), pathKey: `feishu/${baseName}/${section.start}`, isIndex: section.blocks.length === 1 });
+    articles.push({ id, title: section.title, markdown, source: sourceId, sourcePath: path.relative(shared, blocksPath), origin: meta.url || '', chapter: section.chapter, category, track, topic: section.chapter.replace(/^[\d一二三四五六七八九十]+[、.]/, ''), pathKey: `feishu/${baseName}/${section.start}`, isIndex: section.blocks.length === 1, ...feishuQuestionMetadata(sourceId,section) });
     for (const block of section.blocks) aliases[`feishu/${baseName}/block-${block.id}`] = id;
   }
 }
@@ -210,6 +211,7 @@ for (const article of articles) {
   }
   article.text = cleanText(article.markdown);
   article.contentType = contentType(article);
+  article.practiceTrack = practiceTrack(article);
   article.summary ||= article.text.replace(article.title, '').trim().slice(0, 165);
   article.minutes = Math.max(1, Math.ceil(article.text.length / 650));
   delete article.file;

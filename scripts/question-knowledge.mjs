@@ -1,10 +1,17 @@
 import MarkdownIt from 'markdown-it';
+import { isQuestionArticle } from '../src/content-policy.js';
 
 const a = name => `aipm/docs/${name}.md`;
 const b = name => `aipm-wiki/docs/${name}.md`;
 const card = 'interview-prep/02_知识卡/01_估算与指标卡.md';
 const ref = (key, section) => ({ key, section });
 const concept = (id, title, track, gap, readings) => ({ id, title, track, gap, readings });
+const feishu = block => ({key:`feishu/ai-pm-knowledge-base/${block}`});
+const mainReadings = {
+  llm:[5,157,301], prompt:[469,506,750], 'rag-choice':[2170,2177], 'rag-flow':[839,800],
+  agent:[4141,5338], 'tool-control':[5155,10159], 'eval-set':[8265,9461],
+  'rag-debug':[3881,2596], cost:[8989,9136], release:[9461,8760],
+};
 
 // Navigation hints only. Explanations stay in the complete source documents.
 export const knowledgeDefinitions = [
@@ -30,15 +37,25 @@ export const knowledgeDefinitions = [
   concept('rag-debug', '检索与生成诊断', 'ai', '回答不准时，不知道是检索还是生成出了问题', [ref(a('ai/rag'), '常见失败模式'), ref(a('ai/rag'), '怎么测：指标口径')]),
   concept('cost', '成本与单位经济模型', 'ai', '调用成本、用户价值和毛利之间算不清楚', [ref(a('tools/llm-cost'), '成本估算三步法'), ref(a('tools/llm-cost'), '单位经济模型(Unit Economics)')]),
   concept('release', '幻觉、灰度与上线判断', 'ai', '有严重错误时，不知道是否上线以及如何兜底', [ref(a('ai/llm-basics'), '幻觉深入'), ref(a('ai/evaluation'), '线上评估与灰度'), ref(a('pm/project-management'), '灰度、监控与回滚')]),
-];
+  concept('ai-value','AI 场景与商业价值','ai','不知道该不该引入 AI、如何判断业务收益',[feishu(9344),feishu(8852)]),
+  concept('ai-needs','AI 需求与产品设计','ai','需要把业务问题转成 AI 产品的边界与验收',[feishu(8888),feishu(8114)]),
+  concept('ai-metrics','AI 产品指标与用户反馈','ai','效果、用户满意度和业务指标难以串起来',[feishu(8186),feishu(8558)]),
+  concept('ai-project','AI 迭代与协作','ai','讲不清自己在项目中的判断、协作和迭代',[feishu(8435),feishu(8262)]),
+  concept('ai-memory','多轮对话与上下文','ai','不知道如何保留用户信息、处理记忆与意图变化',[feishu(750),feishu(3754)]),
+].map(item => mainReadings[item.id] ? {...item, readings:[...mainReadings[item.id].map(feishu),...item.readings.map(reading=>({...reading,supplement:true}))]} : item);
 
 export const coreKnowledgeLinks = [
   ...[[1,['research','design','scope']], [4,['priority','scope']], [9,['product-value','competition']], [10,['competition','business']], [20,['research','product-value']], [21,['priority','research']], [22,['priority','design']], [26,['metrics','funnel']], [27,['estimation','metrics']], [30,['business','metrics']], [32,['growth','funnel']], [34,['business','product-value']], [41,['funnel','growth']], [56,['product-value','collaboration']], [57,['collaboration','scope']]].map(([number, concepts]) => ({ kind:'lesson', number, concepts })),
   ...[[58,['prompt','rag-choice','llm']], [162,['rag-choice','llm']], [22,['rag-flow','scope']], [44,['agent','tool-control']], [292,['tool-control','release']], [71,['eval-set','metrics']], [92,['rag-debug','eval-set']], [209,['rag-debug','cost']], [77,['cost','business']], [192,['release','eval-set']]].map(([original, concepts]) => ({ kind:'question', original, source:'AI产品', concepts })),
 ];
+export const primaryQuestionLinks = [
+  [3469,['prompt','ai-needs']], [3388,['rag-choice','llm']], [3450,['rag-flow','ai-needs']], [3869,['agent','tool-control']], [2399,['tool-control','release']],
+  [1096,['eval-set','ai-metrics']], [1548,['rag-debug','eval-set']], [1216,['rag-debug','eval-set']], [1130,['cost','ai-value']], [3161,['release','eval-set']],
+  [1077,['llm','cost']], [1007,['ai-project','ai-value']],
+];
 
 export function contentType(article) {
-  if (['question','lesson'].includes(article.kind)) return 'question';
+  if (isQuestionArticle(article)) return 'question';
   if (article.kind === 'project' || article.category === 'practice') return 'case';
   if (article.sourcePath?.includes('/02_知识卡/')) return 'knowledge';
   if (article.pathKey === a('tools/llm-cost')) return 'knowledge';
@@ -54,12 +71,15 @@ const topicLinks = [
 ];
 function suggestConcepts(article) {
   if (article.track === 'ai') {
+    if (/记忆|多轮|上下文|意图|槽位/.test(article.title)) return ['ai-memory','prompt'];
+    if (/ROI|业务价值|商业|需求|可行性|场景|MVP/.test(article.title)) return ['ai-value','ai-needs'];
+    if (/模型选型|模型选择|选择.*模型/.test(article.title)) return ['llm','cost'];
     if (/RAG|检索|知识库|微调|文件问答/i.test(article.title)) return ['rag-choice','rag-flow','rag-debug'];
     if (/成本|计费|token|Token|毛利|价格/.test(article.title)) return ['cost','llm'];
     if (/评测|评估|准确率|幻觉|上线|灰度/.test(article.title)) return ['eval-set','release'];
     if (/Agent|智能体|MCP|工具调用|工作流/i.test(article.title)) return ['agent','tool-control'];
     if (/Prompt|提示词|上下文/i.test(article.title)) return ['prompt','llm'];
-    return ['llm','product-value'];
+    return article.source === 'feishu-interview' ? ['ai-project','ai-needs'] : ['llm','product-value'];
   }
   return topicLinks.find(([pattern]) => pattern.test(article.topic))?.[1] || ['product-value','research'];
 }
@@ -67,14 +87,15 @@ function suggestConcepts(article) {
 export function buildQuestionKnowledge(articles, core) {
   const byKey = new Map(articles.map(article => [article.pathKey, article]));
   const md = new MarkdownIt();
-  const concepts = knowledgeDefinitions.map(({ readings, ...definition }) => ({ ...definition, readings: readings.map(({ key, section }) => {
+  const concepts = knowledgeDefinitions.map(({ readings, ...definition }) => ({ ...definition, readings: readings.map(({ key, section, supplement }) => {
     const article = byKey.get(key);
     if (!article) throw new Error(`知识原文不存在：${key}`);
     if (!['knowledge','resource'].includes(contentType(article))) throw new Error(`不能用面试答案替代知识原文：${key}`);
     const tokens = md.parse(article.markdown, {});
     const headings = tokens.flatMap((token, i) => token.type === 'heading_open' ? [tokens[i+1]?.content] : []);
+    section ||= headings[0];
     if (!headings.includes(section)) throw new Error(`知识定位章节不存在：${key} / ${section}`);
-    return { id: article.id, section };
+    return { id: article.id, section, supplement:!!supplement };
   }) }));
   const questions = articles.filter(article => contentType(article) === 'question');
   const links = Object.fromEntries(questions.map(article => [article.id, { mode:'topic', concepts:suggestConcepts(article) }]));
@@ -83,6 +104,11 @@ export function buildQuestionKnowledge(articles, core) {
     const article = key ? byKey.get(key) : questions.find(article => article.kind === 'lesson' && article.questionNo === item.number);
     if (!article) throw new Error(`核心题缺少知识关联：${JSON.stringify(item)}`);
     links[article.id] = { mode:'curated', concepts:item.concepts };
+  }
+  for (const [block,concepts] of primaryQuestionLinks) {
+    const article=byKey.get(`feishu/ai-pm-interview-290/${block}`);
+    if (!article || !isQuestionArticle(article)) throw new Error(`AI 主练题缺失：${block}`);
+    links[article.id]={mode:'curated',concepts};
   }
   const conceptIds = new Set(concepts.map(concept => concept.id));
   for (const [id, link] of Object.entries(links)) if (!link.concepts.length || link.concepts.some(key => !conceptIds.has(key))) throw new Error(`题目知识关联无效：${id}`);

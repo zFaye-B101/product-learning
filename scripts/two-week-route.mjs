@@ -4,8 +4,9 @@ const a = file => `aipm/docs/${file}.md`;
 const b = file => `aipm-wiki/docs/${file}.md`;
 const reading = (key, focus, level = 'primary') => ({ key, focus, level });
 const pm = (...numbers) => numbers.map(number => ({ kind: 'lesson', number }));
-// Use original bank identifiers so a refreshed merged bank can change its display numbering.
-const ai = (...numbers) => numbers.map(number => ({ kind: 'question', source: 'AI产品', original: number }));
+// Stable Feishu block IDs preserve progress and link to the user-selected primary question book.
+const ai = (...blocks) => blocks.map(block => ({ kind: 'feishu-question', block }));
+const fk = block => `feishu/ai-pm-knowledge-base/${block}`;
 const standard = prep('00_通用答题标准.md');
 const followups = prep('03_面试追问库/00_高频追问Top20.md');
 const scorecard = prep('07_面试官指南/00_评分卡.md');
@@ -18,8 +19,8 @@ export const routeDefinition = {
   daily: ['40–60 分钟：先独立答题，暴露卡点。', '45–60 分钟：只查卡点对应的原文，再核对例子。', '30–45 分钟：重新作答、接受追问，接到自己的项目。'],
   principles: [
     '通用产品与 AI 专项同样重要，任何一天都能直接选题。时间表仅供分配两周精力，不设学习门槛。',
-    '先独立答题，再按具体卡点查知识原文章节。重复题留作变式，不叠加必学篇数。',
-    '本站导读只提供选题、知识定位和时间参考。参考答案、表格、追问和整章原文保留，读过不等于会答。',
+    'AI 主练《AI产品经理真面试290题》，知识优先查《AI产品经理（知识星球）》；其他 AI 资料仅作补充。',
+    '传统产品和产品运营／增长从题目进入；本站导读只提供选题、知识定位和时间参考。参考答案、表格、追问和整章原文保留，读过不等于会答。',
   ],
   cautions: '题库包含历史面试题和练习材料。历史产品事实需按当时背景理解；示例指标、公式、灰度比例、实验周期与 AI 方案结论需要核对适用条件。评分指南面向中高级岗位，可借用评价维度，不要求你具备相同资历。',
   defer: '行业大全、工具目录、复杂多智能体、全部中高级评分题暂时按需查阅；运营与笔试题依据目标 JD 补充。两周内不另起一个大型项目。',
@@ -31,7 +32,7 @@ export const routeDefinition = {
       caution: '框架是检查遗漏的工具；不需要把所有问题都背成固定七段。',
       output: '留下四题初答和缺口清单，选定一个项目。',
       checkpoint: '能指出四题各自的卡点，并知道下一步查哪份原文。',
-      questions: [...pm(9, 21, 26), ...ai(58)],
+      questions: [...pm(9, 21, 26), ...ai(3469)],
       readings: [reading(standard, '答题结构、术语与自查方式'), reading(scorecard, '借用评分维度，关注实习 / 初级岗位能提供的证据')],
     },
     {
@@ -81,8 +82,8 @@ export const routeDefinition = {
       caution: '从任务和失败模式选组件。复杂模型原理按题目需要查；方案结论要结合数据、权限与成本条件。',
       output: '画出项目的一条处理流程，指出失败点和兜底方式。',
       checkpoint: '能独立解释方案取舍，并回答失败处理与替代方案两轮追问。',
-      questions: ai(58, 162, 22, 44, 292),
-      readings: [reading(a('ai/rag'), '基本流程、失败模式、RAG 与微调的比较'), reading(a('ai/agent'), '工作流与 Agent 的边界、决策与工具设计')],
+      questions: ai(3469, 3388, 3450, 3869, 2399),
+      readings: [reading(fk(2170), '主教材：RAG、提示工程与微调的落地路径'), reading(fk(839), '主教材：RAG 流程'), reading(fk(4141), '主教材：Agent 基本概念及原理'), reading(fk(5155), '主教材：工具调用与知识检索')],
     },
     {
       id: 'ai-evaluation', days: [9], title: 'AI 评测、成本与上线判断', track: 'ai',
@@ -91,8 +92,8 @@ export const routeDefinition = {
       caution: '区分模型质量、用户任务成功与业务结果；保留失败样例（bad cases），不把一次演示当效果证明。',
       output: '给项目设计一个小型评测表、成本口径和上线门槛。',
       checkpoint: '能从题目现象回到证据，解释评测口径并作出上线取舍。',
-      questions: ai(71, 92, 209, 77, 192),
-      readings: [reading(a('ai/evaluation'), '评测集、基线、指标与失败样例'), reading(a('tools/llm-cost'), '单次任务、token、并发与人工成本口径')],
+      questions: ai(1096, 1548, 1216, 1130, 3161),
+      readings: [reading(fk(8265), '主教材：模型效果评估流程'), reading(fk(9461), '主教材：建立 AI 产品评估体系'), reading(fk(8989), '主教材：成本评估维度'), reading(fk(3881), '主教材：RAG 排查策略')],
     },
     {
       id: 'project', days: [10, 11, 12], title: '项目深挖、协作与求职表达', track: 'mixed',
@@ -127,7 +128,7 @@ export function buildTwoWeekRoute(articles) {
   };
   const modules = [...routeDefinition.modules].sort((left, right) => left.days[0] - right.days[0]).map(module => {
     const questions = module.questions.map(ref => {
-      const key = ref.kind === 'question' ? `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source, ref.original]))}` : null;
+      const key = ref.kind === 'feishu-question' ? `feishu/ai-pm-interview-290/${ref.block}` : ref.kind === 'question' ? `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source, ref.original]))}` : null;
       const article = key ? byKey.get(key) : articles.find(a => a.kind === 'lesson' && a.questionNo === ref.number);
       if (!article) throw new Error(`两周路线缺少题目：${JSON.stringify(ref)}`);
       return article.id;

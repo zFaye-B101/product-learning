@@ -9,8 +9,8 @@ function fixtureArticles() {
   for (const module of routeDefinition.modules) {
     for (const { key } of module.readings) articles.set(key, { id: key, pathKey: key, title: '完整原文', sourcePath: '测试/原文.md' });
     for (const ref of module.questions) {
-      const key = ref.kind === 'question' ? `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source, ref.original]))}` : `lesson/${ref.number}`;
-      articles.set(key, { id: key, pathKey: key, kind: ref.kind, questionNo: ref.number || ref.original + 1000, track: ref.kind === 'lesson' ? 'pm' : 'ai', title: `测试问题 ${ref.number || ref.original}`, sourcePath: '测试/原文.md' });
+      const key = ref.kind === 'feishu-question' ? `feishu/ai-pm-interview-290/${ref.block}` : ref.kind === 'question' ? `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source, ref.original]))}` : `lesson/${ref.number}`;
+      articles.set(key, { id: key, pathKey: key, kind: ref.kind, questionNo: ref.number || ref.block || ref.original + 1000, track: ref.kind === 'lesson' ? 'pm' : 'ai', source:ref.kind==='feishu-question'?'feishu-interview':'interview-prep',title: `测试问题 ${ref.number || ref.block || ref.original}`, sourcePath: '测试/原文.md' });
     }
   }
   return [...articles.values()];
@@ -22,7 +22,7 @@ test('两周路线覆盖每天，重复基线题不增加必练量，题库重�
   assert.deepEqual(plan.modules.slice(0, 4).map(m => [m.id, m.days]), [['baseline', [1]], ['users-needs', [2]], ['ai-solutions', [3,4]], ['design', [5]]]);
   assert.equal(new Set(plan.core).size, 25);
   assert.deepEqual(plan.core.map(id => byId.get(id)).filter(a => a.kind === 'lesson').map(a => a.questionNo).sort((a,b) => a-b), [1,4,9,10,20,21,22,26,27,30,32,34,41,56,57]);
-  assert.deepEqual(plan.core.filter(id => byId.get(id).kind === 'question').map(id => JSON.parse(decodeURIComponent(id.split('/').at(-1)))[1]).sort((a,b) => a-b), [22,44,58,71,77,92,162,192,209,292]);
+  assert.deepEqual(plan.core.filter(id => byId.get(id).kind === 'feishu-question').map(id => Number(id.split('/').at(-1))).sort((a,b) => a-b), [1096,1130,1216,1548,2399,3161,3388,3450,3469,3869]);
   assert.deepEqual(buildTwoWeekRoute(articles.map(a => a.kind === 'question' ? { ...a, questionNo: a.questionNo + 99 } : a)).core, plan.core);
   assert.throws(() => buildTwoWeekRoute(articles.filter(a => a.id !== plan.core[0])), /缺少题目/);
 });
@@ -63,7 +63,7 @@ test('首页、阶段和练习提供可达原文；薄弱题筛选与掌握状�
   assert(stage.querySelector('.route-source-list a[href^="#/read/"]'));
   const readyId = plan.modules.find(m => m.id === 'users-needs').questions[0];
   progress.practice[readyId] = { state: 'ready' };
-  const filter = new JSDOM(practiceMarkup(library, progress, map, { track: 'pm', status: 'todo' })).window.document;
+  const filter = new JSDOM(practiceMarkup(library, progress, map, { scope:'core', track: 'pm', status: 'todo' })).window.document;
   assert.equal(filter.querySelectorAll('[data-practice]').length, 14);
   assert(![...filter.querySelectorAll('[data-practice]')].some(el => el.dataset.practice === readyId));
   dom.window.close();

@@ -9,7 +9,7 @@ import { deriveKey, encryptBytes, decryptBytes, fromBase64, toBase64 } from './c
 import { emptyProgress, validateProgress, mergeProgress, practiceState } from './progress.js';
 import { renderMarkdown, renderDiagrams, escapeHtml as esc } from './reader.js';
 import { scheduleMarkup, moduleMarkup, workspaceMarkup, routeProgressMarkup } from './roadmap.js';
-import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeContextMarkup, typeLabels } from './questions.js';
+import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeContextMarkup, materialsMarkup, typeLabels } from './questions.js';
 
 const icons = {
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
@@ -139,25 +139,34 @@ async function enterLibrary() {
   app.innerHTML = `<div class="app-shell"><button class="sidebar-shade" aria-label="关闭导航"></button><aside class="sidebar" aria-label="主导航">
     <a class="brand" href="#/home">${icon('book')}<span>产品学习手册<small>你的产品成长笔记</small></span></a>
     <nav class="primary-nav">
-      ${nav('home','target','开始练题')}${nav('practice','case','题目训练')}${nav('knowledge','book','知识地图')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
+      ${nav('home','target','开始练题')}${nav('practice','case','题目训练')}${nav('materials','book','AI 主教材')}${nav('knowledge','grid','知识关联')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
       <div class="nav-label">我的空间</div>
       ${nav('schedule','route','两周时间安排')}${nav('saved','bookmark','我的收藏')}${nav('progress','chart','学习进度')}${nav('settings','settings','设置与备份')}
     </nav><div class="sidebar-bottom"><div id="sidebar-progress"></div><button class="lock-button" data-action="lock">${icon('lock')} ${isPreview ? '查看解锁入口' : '锁定学习空间'}</button></div>
   </aside><div class="workspace"><header class="topbar"><button class="icon-button mobile-menu" aria-label="打开导航" data-action="menu">${icon('menu')}</button>
     <form id="global-search" class="global-search" role="search"><label class="sr-only" for="global-query">搜索全部资料</label>${icon('search')}<input id="global-query" type="search" placeholder="搜索问题、概念或关键词" autocomplete="off"><kbd>⌘ K</kbd></form>
     <span class="privacy-status">${icon('lock')} ${isPreview ? '本地预览' : '私人学习空间'}</span></header><main id="main-content" tabindex="-1"></main><footer class="workspace-footer"><span>阅读、思考，再动手验证。</span><a href="#/settings">资料来源与备份</a></footer></div></div>`;
-  document.querySelector('#global-search').onsubmit = event => { event.preventDefault(); const q = document.querySelector('#global-query').value.trim(); location.hash = `/library?q=${encodeURIComponent(q)}${route.page === 'knowledge' || route.type === 'knowledge' ? '&type=knowledge' : ''}`; };
+  document.querySelector('#global-search').onsubmit = event => {
+    event.preventDefault();
+    const params=new URLSearchParams({q:document.querySelector('#global-query').value.trim()});
+    if(route.page==='materials') params.set('source','feishu-knowledge');
+    else if(route.page==='library') { for(const key of ['source','type','category']) if(route[key]) params.set(key,route[key]); }
+    if(route.page==='knowledge') params.set('type','knowledge');
+    location.hash=`/library?${params}`;
+  };
   app.addEventListener('submit', event => {
     if (!event.target.matches('[data-question-search]')) return;
     event.preventDefault(); const params = new URLSearchParams();
-    for (const key of ['scope','track','status','concept']) if (route[key]) params.set(key,route[key]);
+    for (const key of ['scope','track','status','concept','group']) if (route[key]) params.set(key,route[key]);
     const q = document.querySelector('#question-query').value.trim(); if (q) params.set('q',q);
     location.hash = `/practice?${params}`;
   });
   app.addEventListener('click', onClick);
   app.addEventListener('change', event => {
     const select = event.target;
-    if (select.matches('[data-practice]')) {
+    if (select.matches('[data-question-group]')) {
+      const params=new URLSearchParams();for(const key of ['scope','track','q','status','concept'])if(route[key])params.set(key,route[key]);if(select.value)params.set('group',select.value);location.hash=`/practice?${params}`;
+    } else if (select.matches('[data-practice]')) {
       saveQuestionNote();
       updateRouteRecord('practice', select.dataset.practice, { state: select.value });
       if (route.page === 'practice') setMain(practiceMarkup(library, progress, articleMap, route, visibleCount));
@@ -189,7 +198,7 @@ function updateSidebarProgress() {
 function parseRoute() {
   const [url, query] = (location.hash.slice(1) || '/home').split('?');
   const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
-  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept'].map(key=>[key,params.get(key)||''])) };
+  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group'].map(key=>[key,params.get(key)||''])) };
 }
 function navigate() {
   if (!library) return;
@@ -201,6 +210,7 @@ function navigate() {
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (route.page === 'home') setMain(homeMarkup(library, progress, articleMap));
   else if (route.page === 'schedule') setMain(scheduleMarkup(library, progress, articleMap));
+  else if (route.page === 'materials') setMain(materialsMarkup(library, articleMap));
   else if (route.page === 'knowledge') setMain(knowledgeMarkup(library, articleMap, route));
   else if (route.page === 'question') renderQuestion(route.id);
   else if (route.page === 'plan') setMain(moduleMarkup(route.id, library, progress, articleMap));

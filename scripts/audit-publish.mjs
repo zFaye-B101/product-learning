@@ -5,6 +5,9 @@ import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { deriveKey, decryptBytes } from '../src/crypto.js';
 import MarkdownIt from 'markdown-it';
+import { isQuestionArticle } from '../src/content-policy.js';
+import { diagramSource } from '../src/diagram-source.js';
+import { JSDOM } from 'jsdom';
 
 const root=process.cwd(), output=path.resolve(process.argv[2] || 'dist');
 const shared=path.resolve(process.env.SHARED_ROOT || '../shared');
@@ -54,7 +57,7 @@ assert.deepEqual(library.roadmap.modules.flatMap(m=>m.days),Array.from({length:1
 for(const module of library.roadmap.modules)for(const id of [...module.questions,...module.readings.map(r=>r.id)])assert(ids.has(id),`两周路线链接无效：${module.id}/${id}`);
 const articlesById=new Map(library.articles.map(a=>[a.id,a])), markdown=new MarkdownIt();
 const concepts=new Map(library.knowledge.concepts.map(c=>[c.id,c]));
-assert.deepEqual(new Set(library.knowledge.questions),new Set(library.articles.filter(a=>a.kind==='question'||a.kind==='lesson').map(a=>a.id)));
+assert.deepEqual(new Set(library.knowledge.questions),new Set(library.articles.filter(isQuestionArticle).map(a=>a.id)));
 for(const concept of concepts.values())for(const reading of concept.readings){
   const article=articlesById.get(reading.id);assert(article,`知识原文缺失：${reading.id}`);
   assert(['knowledge','resource'].includes(article.contentType),`知识入口不能替代为面试答案：${reading.id}`);
@@ -63,6 +66,16 @@ for(const concept of concepts.values())for(const reading of concept.readings){
 }
 for(const id of library.knowledge.questions){const link=library.knowledge.links[id];assert(link?.concepts.length&&link.concepts.every(key=>concepts.has(key)),`题目知识关联缺失：${id}`);}
 for(const id of library.roadmap.core)assert.equal(library.knowledge.links[id].mode,'curated');
+assert.equal(library.articles.filter(a=>a.kind==='feishu-question').length,290);
+for(const id of library.roadmap.core.filter(id=>articlesById.get(id).track==='ai'))assert.equal(articlesById.get(id).source,'feishu-interview');
+for(const concept of concepts.values())if(concept.track==='ai')for(const reading of concept.readings.filter(r=>!r.supplement))assert.equal(articlesById.get(reading.id).source,'feishu-knowledge');
+const dom=new JSDOM('<!doctype html><html><body></body></html>');globalThis.window=dom.window;globalThis.document=dom.window.document;
+const {default:mermaid}=await import('mermaid');mermaid.initialize({startOnLoad:false,suppressErrorRendering:true,htmlLabels:false,maxTextSize:60000});
+let diagramsVerified=0;
+for(const article of library.articles)for(const token of markdown.parse(article.markdown,{}).filter(t=>t.type==='fence'&&t.info.trim()==='mermaid')){
+  try{await mermaid.parse(diagramSource(token.content));diagramsVerified++;}catch(error){throw new Error(`图表无法解析：${article.id} / ${error.message}`);}
+}
+dom.window.close();
 let originalsVerified=0;
 for(const article of library.articles)if(article.originalMarkdown!==undefined){
   assert.equal(article.originalMarkdown,await fs.readFile(path.join(shared,article.sourcePath),'utf8'),`原始 Markdown 存在删改：${article.sourcePath}`);
@@ -98,4 +111,4 @@ if(library.interview){
   assert.equal(library.articles.filter(a=>a.kind==='lesson').length,lessonCount);assert.equal(library.interview.lessons,lessonCount);
 }
 for(const article of library.articles)for(const match of article.markdown.matchAll(/asset:([a-f0-9]{32})/g))assert(map[match[1]],`缺少配图：${match[1]}`);
-console.log(JSON.stringify({result:'PASS',articles:library.articles.length,coreQuestions:library.roadmap.counts,questionsWithKnowledge:library.knowledge.questions.length,knowledgeConcepts:concepts.size,knowledgeSections:library.knowledge.concepts.flatMap(c=>c.readings).length,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));
+console.log(JSON.stringify({result:'PASS',diagramsVerified,articles:library.articles.length,coreQuestions:library.roadmap.counts,questionsWithKnowledge:library.knowledge.questions.length,knowledgeConcepts:concepts.size,knowledgeSections:library.knowledge.concepts.flatMap(c=>c.readings).length,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));
