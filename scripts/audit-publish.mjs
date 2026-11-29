@@ -51,8 +51,8 @@ assert(!publicText.includes('__local_library')&&!publicText.includes('__local_as
 for(const article of library.articles){if(article.text.length<200)continue;const sentinel=article.text.slice(80,200);assert(!publicText.includes(sentinel),`发布包包含正文明文：${article.id}`);}
 const ids=new Set(library.articles.map(a=>a.id));
 assert.equal(ids.size,library.articles.length);
-assert.equal(library.roadmap.core.length,25);
-assert.deepEqual(library.roadmap.counts,{pm:15,ai:10});
+assert.equal(library.roadmap.core.length,39);
+assert.deepEqual(library.roadmap.counts,{pm:15,ai:24});
 assert.deepEqual(library.roadmap.modules.flatMap(m=>m.days),Array.from({length:14},(_,i)=>i+1));
 for(const module of library.roadmap.modules)for(const id of [...module.questions,...module.readings.map(r=>r.id)])assert(ids.has(id),`两周路线链接无效：${module.id}/${id}`);
 const articlesById=new Map(library.articles.map(a=>[a.id,a])), markdown=new MarkdownIt();
@@ -67,6 +67,19 @@ for(const concept of concepts.values())for(const reading of concept.readings){
 for(const id of library.knowledge.questions){const link=library.knowledge.links[id];assert(link?.concepts.length&&link.concepts.every(key=>concepts.has(key)),`题目知识关联缺失：${id}`);}
 for(const id of library.roadmap.core)assert.equal(library.knowledge.links[id].mode,'curated');
 assert.equal(library.articles.filter(a=>a.kind==='feishu-question').length,290);
+assert.deepEqual(library.priorities.counts,{p0:24,p1:24,p2:242});
+assert.deepEqual(new Set(Object.keys(library.priorities.items)),new Set(library.articles.filter(a=>a.kind==='feishu-question').map(a=>a.id)));
+for(const [id,item] of Object.entries(library.priorities.items))if(item.level!=='p2'){
+  const readings=library.knowledge.links[id].readings;assert(readings?.length,`优先题缺少对应主教材：${id}`);
+  if(item.level==='p0')assert(library.roadmap.core.includes(id));
+  for(const reading of readings){
+    const article=articlesById.get(reading.id);assert.equal(article?.source,'feishu-knowledge');
+    const tokens=markdown.parse(article.markdown,{});
+    assert(tokens.some((token,i)=>token.type==='heading_open'&&tokens[i+1]?.content===reading.section),`优先题主教材定位失效：${id}`);
+  }
+}
+const bilingual=library.articles.filter(a=>a.kind==='bilingual');assert.equal(bilingual.length,2);
+for(const article of bilingual){assert.equal((article.markdown.match(/lang="zh-CN"/g)||[]).length,8);assert.equal((article.markdown.match(/lang="en"/g)||[]).length,8);assert(article.markdown.includes(article.origin));}
 for(const id of library.roadmap.core.filter(id=>articlesById.get(id).track==='ai'))assert.equal(articlesById.get(id).source,'feishu-interview');
 for(const concept of concepts.values())if(concept.track==='ai')for(const reading of concept.readings.filter(r=>!r.supplement))assert.equal(articlesById.get(reading.id).source,'feishu-knowledge');
 const dom=new JSDOM('<!doctype html><html><body></body></html>');globalThis.window=dom.window;globalThis.document=dom.window.document;
@@ -111,4 +124,4 @@ if(library.interview){
   assert.equal(library.articles.filter(a=>a.kind==='lesson').length,lessonCount);assert.equal(library.interview.lessons,lessonCount);
 }
 for(const article of library.articles)for(const match of article.markdown.matchAll(/asset:([a-f0-9]{32})/g))assert(map[match[1]],`缺少配图：${match[1]}`);
-console.log(JSON.stringify({result:'PASS',diagramsVerified,articles:library.articles.length,coreQuestions:library.roadmap.counts,questionsWithKnowledge:library.knowledge.questions.length,knowledgeConcepts:concepts.size,knowledgeSections:library.knowledge.concepts.flatMap(c=>c.readings).length,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));
+console.log(JSON.stringify({result:'PASS',diagramsVerified,articles:library.articles.length,coreQuestions:library.roadmap.counts,priorities:library.priorities.counts,bilingualGuides:bilingual.length,questionsWithKnowledge:library.knowledge.questions.length,knowledgeConcepts:concepts.size,knowledgeSections:library.knowledge.concepts.flatMap(c=>c.readings).length,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));

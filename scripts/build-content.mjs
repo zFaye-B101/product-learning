@@ -8,6 +8,8 @@ import { interviewSources, loadInterviewContent } from './interview-content.mjs'
 import { buildTwoWeekRoute } from './two-week-route.mjs';
 import { buildQuestionKnowledge, contentType } from './question-knowledge.mjs';
 import { feishuQuestionMetadata, practiceTrack } from '../src/content-policy.js';
+import { buildPrimaryPriorities } from './primary-priorities.mjs';
+import { bilingualArticles } from './bilingual-content.mjs';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -172,6 +174,10 @@ if (await exists(projectSource.dir)) for (const file of await walk(projectSource
   aliases[pathKey] = id;
   articles.push({ id, pathKey, title: markdown.match(/^#\s+(.+)$/m)?.[1] || path.basename(file), markdown, file, kind: 'project', source: projectSource.id, sourcePath: path.relative(shared, file), origin: `${projectSource.url}/blob/main/${`${projectSource.repositoryPath}/${relative}`.split('/').map(encodeURIComponent).join('/')}`, category: 'practice', track: 'pm', topic: '个人项目与决策' });
 }
+const bilingual=JSON.parse(await fs.readFile(path.join(privateDir,'bilingual-guides.json'),'utf8'));
+sources.push({id:'bilingual-guides',name:'英文参考 · 中英对照导读',author:'本站学习导读',license:'原创导读；外部原文与课程权益归原作者',date:'2026-11-29'});
+articles.push(...bilingualArticles(bilingual,stableId));
+
 // Resolve source-relative links without changing source files. Chapters own file links;
 // individual questions retain the same file only as the base for relative assets.
 const byAbsoluteFile = new Map(articles.filter(a => a.file && !a.section).map(a => [path.resolve(a.file), a.id]));
@@ -224,7 +230,7 @@ for (const track of curriculum) for (const stage of track.stages) {
 }
 const roadmap = buildTwoWeekRoute(articles);
 const library = {
-  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview, roadmap, knowledge: buildQuestionKnowledge(articles, roadmap.core),
+  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview, roadmap, priorities:buildPrimaryPriorities(articles), knowledge: buildQuestionKnowledge(articles, roadmap.core),
   sources: sources.map(({ dir, ...s }) => ({ ...s, count: articles.filter(a => a.source === s.id).length })),
   assets: Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, { mime: asset.mime, size: asset.size }])),
   externalReferences: [{ title: 'get259/AIPM', url: 'https://github.com/get259/AIPM', description: '按原收录约定，仅保留链接。' }],

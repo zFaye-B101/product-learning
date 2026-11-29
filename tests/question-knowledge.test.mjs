@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { knowledgeDefinitions, coreKnowledgeLinks, primaryQuestionLinks, buildQuestionKnowledge, contentType } from '../scripts/question-knowledge.mjs';
 import { emptyProgress, validateProgress, mergeProgress } from '../src/progress.js';
 import { searchArticles } from '../src/search.js';
+import { prioritySelection } from '../scripts/primary-priorities.mjs';
 
 function fixtures() {
   const originals = new Map();
@@ -16,7 +17,11 @@ function fixtures() {
     const pathKey = ref.kind === 'lesson' ? `lesson-${ref.number}` : `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source,ref.original]))}`;
     return {id:pathKey,pathKey,kind:ref.kind,questionNo:ref.number || ref.original,track:ref.kind==='lesson'?'pm':'ai',source:'fixture',title:'测试问题',category:'interview',markdown:'# 问题\n\n完整答案，保留最后一段。',answerMarkdown:ref.kind==='question'?'完整答案，保留最后一段。':undefined};
   });
-  const primary=primaryQuestionLinks.map(([block])=>({id:`feishu/ai-pm-interview-290/${block}`,pathKey:`feishu/ai-pm-interview-290/${block}`,kind:'feishu-question',source:'feishu-interview',questionNo:1,chapter:'一、项目',title:'题目',track:'ai',category:'interview',markdown:'## 题目\n完整原文'}));
+  for(const item of prioritySelection)for(const block of item.readings){
+    const key=`feishu/ai-pm-knowledge-base/${block}`;
+    if(!originals.has(key))originals.set(key,{id:key,pathKey:key,title:'指定知识章节',sourcePath:key,source:'feishu-knowledge',category:'ai',markdown:'# 指定知识章节\n完整解释'});
+  }
+  const primary=[...new Set([...primaryQuestionLinks.map(([block])=>block),...prioritySelection.map(item=>item.block)])].map(block=>({id:`feishu/ai-pm-interview-290/${block}`,pathKey:`feishu/ai-pm-interview-290/${block}`,kind:'feishu-question',source:'feishu-interview',questionNo:1,chapter:'一、项目',title:'题目',track:'ai',category:'interview',markdown:'## 题目\n完整原文'}));
   const articles = [...originals.values(),...questions,...primary,{...questions[0],id:'other',pathKey:'other',questionNo:999,title:'如何做用户研究？',topic:'用户研究'}];
   articles.forEach(article=>article.contentType=contentType(article));
   return {articles,core:questions.map(q=>q.id)};
@@ -27,6 +32,8 @@ test('知识链接定位真实标题；核心逐题关联，其他题按主题�
   assert.equal(result.concepts.length,27);
   assert(result.concepts.filter(c=>c.track==='ai').every(c=>c.readings.filter(r=>!r.supplement).every(r=>r.id.startsWith('feishu/ai-pm-knowledge-base/'))));
   assert.equal(result.concepts.flatMap(c=>c.readings).length,77);
+  assert.equal(Object.values(result.links).filter(link=>link.readings?.length).length,48);
+  assert(Object.values(result.links).flatMap(link=>link.readings||[]).every(reading=>reading.id.startsWith('feishu/ai-pm-knowledge-base/')));
   assert(core.every(id=>result.links[id].mode==='curated'));
   assert.equal(result.links.other.mode,'topic');
   assert.deepEqual(result.links.other.concepts,['research','priority']);

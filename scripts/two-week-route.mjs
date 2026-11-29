@@ -1,3 +1,4 @@
+import { prioritySelection } from './primary-priorities.mjs';
 const prep = file => `interview-prep/${file}`;
 const chapter = file => prep(`01_题目精讲/${file}.md`);
 const a = file => `aipm/docs/${file}.md`;
@@ -32,7 +33,7 @@ export const routeDefinition = {
       caution: '框架是检查遗漏的工具；不需要把所有问题都背成固定七段。',
       output: '留下四题初答和缺口清单，选定一个项目。',
       checkpoint: '能指出四题各自的卡点，并知道下一步查哪份原文。',
-      questions: [...pm(9, 21, 26), ...ai(3469)],
+      questions: [...pm(9, 21, 26), ...ai(1007,2772)],
       readings: [reading(standard, '答题结构、术语与自查方式'), reading(scorecard, '借用评分维度，关注实习 / 初级岗位能提供的证据')],
     },
     {
@@ -42,7 +43,7 @@ export const routeDefinition = {
       caution: '用户画像落到行为和任务；比较竞品要服务于一个具体判断。说选择时，也说放弃另一方案的代价。',
       output: '围绕熟悉产品，完成一轮分析与需求优先级口述。',
       checkpoint: '能独立回答核心题，并回应“为什么”“另一种方案呢”两类追问。',
-      questions: pm(9, 10, 20, 21, 22),
+      questions: [...pm(9,10,20,21,22),...ai(2454,2632,2815)],
       readings: [reading(chapter('二_产品分析'), '先看框架，再定位 Q9、Q10'), reading(chapter('三_用户研究'), '定位 Q20、Q21、Q22，保留各题追问一起看'), reading(a('pm/requirements'), '需求拆解与优先级有卡点时补充', 'supplement')],
     },
     {
@@ -52,7 +53,7 @@ export const routeDefinition = {
       caution: '功能清单不等于设计。解释范围和取舍，补上异常处理与验收；无需临时制作一个大项目。',
       output: '用自己的项目说明一条核心流程、一个异常分支和验收标准。',
       checkpoint: '能在 3 分钟内讲清方案，并回答范围与验收的两轮追问。',
-      questions: pm(1, 4),
+      questions: [...pm(1,4),...ai(3138,3357)],
       readings: [reading(chapter('一_产品设计'), '定位 Q1、Q4，阅读方案和追问'), reading(a('pm/prd'), '按需看边界、流程、失败路径与验收部分', 'supplement')],
     },
     {
@@ -62,7 +63,7 @@ export const routeDefinition = {
       caution: '题中数字通常是假设。自己复算公式，区分 CTR、收入和 eCPM 的口径；实验周期与灰度比例需结合样本和风险判断。',
       output: '为项目列一个主指标、护栏指标和最小验证方式；AI 功能也要回到用户任务与业务结果。',
       checkpoint: '能说明口径、推理过程和待验证假设，并接住两轮数据追问。',
-      questions: pm(26, 27, 30, 32, 34, 41),
+      questions: [...pm(26,27,30,32,34,41),...ai(1025,1130,1347)],
       readings: [reading(chapter('四_数据与实验'), '定位 Q26、Q27、Q30'), reading(chapter('五_增长与商业化'), '定位 Q32、Q34、Q41'), reading(a('pm/data-analysis'), '指标拆解、漏斗、留存、异常分析按卡点查阅', 'supplement')],
     },
     {
@@ -82,7 +83,7 @@ export const routeDefinition = {
       caution: '从任务和失败模式选组件。复杂模型原理按题目需要查；方案结论要结合数据、权限与成本条件。',
       output: '画出项目的一条处理流程，指出失败点和兜底方式。',
       checkpoint: '能独立解释方案取舍，并回答失败处理与替代方案两轮追问。',
-      questions: ai(3469, 3388, 3450, 3869, 2399),
+      questions: ai(3469,3388,3450,4971,1077,2399),
       readings: [reading(fk(2170), '主教材：RAG、提示工程与微调的落地路径'), reading(fk(839), '主教材：RAG 流程'), reading(fk(4141), '主教材：Agent 基本概念及原理'), reading(fk(5155), '主教材：工具调用与知识检索')],
     },
     {
@@ -92,7 +93,7 @@ export const routeDefinition = {
       caution: '区分模型质量、用户任务成功与业务结果；保留失败样例（bad cases），不把一次演示当效果证明。',
       output: '给项目设计一个小型评测表、成本口径和上线门槛。',
       checkpoint: '能从题目现象回到证据，解释评测口径并作出上线取舍。',
-      questions: ai(1096, 1548, 1216, 1130, 3161),
+      questions: ai(1096,1548,1216,3161),
       readings: [reading(fk(8265), '主教材：模型效果评估流程'), reading(fk(9461), '主教材：建立 AI 产品评估体系'), reading(fk(8989), '主教材：成本评估维度'), reading(fk(3881), '主教材：RAG 排查策略')],
     },
     {
@@ -102,7 +103,7 @@ export const routeDefinition = {
       caution: '区分已验证结果、已定方案与尚未实现；实现工具和个人贡献如实说明，不编造用户、数据或独立开发经历。',
       output: '一版项目讲述、两个决策案例和待验证清单。',
       checkpoint: '能讲清自己的贡献，回答方案取舍、失败和协作追问。',
-      questions: pm(56, 57),
+      questions: [...pm(56,57),...ai(1425,5206,5729,4821)],
       readings: [reading(chapter('十_职业认知'), '定位 Q56、Q57'), reading(b('04-interview/preparation/project-deep-dive'), '用已有项目核对证据与连续追问')],
       useProject: true,
     },
@@ -139,6 +140,7 @@ export function buildTwoWeekRoute(articles) {
   });
   const core = [...new Set(modules.flatMap(module => module.questions))];
   const counts = Object.fromEntries(['pm', 'ai'].map(track => [track, core.filter(id => articles.find(a => a.id === id).track === track).length]));
-  if (core.length !== 25 || counts.pm !== 15 || counts.ai !== 10) throw new Error('两周核心范围必须保持 15 道通用产品题与 10 道 AI 题。');
+  const firstRound=prioritySelection.filter(item=>item.level==='p0').map(item=>resolve(`feishu/ai-pm-interview-290/${item.block}`));
+  if(counts.pm!==15||counts.ai!==firstRound.length||firstRound.some(id=>!core.includes(id)))throw new Error('两周参考须覆盖全部 P0 首轮题，传统产品 15 题保留为同类选练。');
   return { ...routeDefinition, modules, core, counts };
 }

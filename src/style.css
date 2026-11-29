@@ -33,3 +33,4 @@
 @media(max-width:740px){.interview-home{align-items:flex-start;flex-direction:column;gap:18px}.interview-collections{grid-template-columns:1fr;gap:20px}.interview-start{gap:14px 20px}.interview-home p,.interview-collections span{font-size:14px}}
 
 .diagram-expanded .diagram-canvas svg{width:var(--diagram-width)!important;max-width:none!important}.diagram-size{display:block;margin:5px 0 10px}.diagram-canvas{overflow:auto}.diagram-canvas svg{display:block}
+.bilingual-pair{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0 32px}.bilingual-pair>div{min-width:0;padding:16px 18px;background:#f5f7fa;border-radius:6px}.bilingual-pair>div[lang="en"]{background:#f0f5f3}.bilingual-pair strong{font-size:12px;color:#56647b}.bilingual-pair p{margin:8px 0 0!important;line-height:1.9}@media(max-width:700px){.bilingual-pair{grid-template-columns:1fr;gap:10px}.bilingual-pair>div{padding:14px 16px}}

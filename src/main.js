@@ -10,6 +10,7 @@ import { emptyProgress, validateProgress, mergeProgress, practiceState } from '.
 import { renderMarkdown, renderDiagrams, escapeHtml as esc } from './reader.js';
 import { scheduleMarkup, moduleMarkup, workspaceMarkup, routeProgressMarkup } from './roadmap.js';
 import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeContextMarkup, materialsMarkup, typeLabels } from './questions.js';
+import { priorityIds } from './priorities.js';
 
 const icons = {
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
@@ -157,7 +158,7 @@ async function enterLibrary() {
   app.addEventListener('submit', event => {
     if (!event.target.matches('[data-question-search]')) return;
     event.preventDefault(); const params = new URLSearchParams();
-    for (const key of ['scope','track','status','concept','group']) if (route[key]) params.set(key,route[key]);
+    for (const key of ['scope','track','status','concept','group','priority']) if (route[key]) params.set(key,route[key]);
     const q = document.querySelector('#question-query').value.trim(); if (q) params.set('q',q);
     location.hash = `/practice?${params}`;
   });
@@ -165,7 +166,7 @@ async function enterLibrary() {
   app.addEventListener('change', event => {
     const select = event.target;
     if (select.matches('[data-question-group]')) {
-      const params=new URLSearchParams();for(const key of ['scope','track','q','status','concept'])if(route[key])params.set(key,route[key]);if(select.value)params.set('group',select.value);location.hash=`/practice?${params}`;
+      const params=new URLSearchParams();for(const key of ['scope','track','q','status','concept','priority'])if(route[key])params.set(key,route[key]);if(select.value)params.set('group',select.value);location.hash=`/practice?${params}`;
     } else if (select.matches('[data-practice]')) {
       saveQuestionNote();
       updateRouteRecord('practice', select.dataset.practice, { state: select.value });
@@ -192,13 +193,13 @@ async function enterLibrary() {
 function nav(url, glyph, title) { return `<a class="nav-link" href="#/${url}" data-nav="${url}">${icon(glyph)}<span>${title}</span></a>`; }
 function updateSidebarProgress() {
   const target = document.querySelector('#sidebar-progress'); if (!target) return;
-  const ids = library.roadmap.core, done = ids.filter(id => practiceState(progress.practice[id]) === 'ready').length;
-  target.innerHTML = `<div class="progress-label"><span>核心题能独立回答</span><span>${done} / ${ids.length}</span></div><div class="progress-bar"><span style="width:${done/ids.length*100}%"></span></div>`;
+  const ids = priorityIds(library,'p0'), done = ids.filter(id => practiceState(progress.practice[id]) === 'ready').length;
+  target.innerHTML = `<div class="progress-label"><span>P0 首轮能独立回答</span><span>${done} / ${ids.length}</span></div><div class="progress-bar"><span style="width:${ids.length?done/ids.length*100:0}%"></span></div>`;
 }
 function parseRoute() {
   const [url, query] = (location.hash.slice(1) || '/home').split('?');
   const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
-  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group'].map(key=>[key,params.get(key)||''])) };
+  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group','priority'].map(key=>[key,params.get(key)||''])) };
 }
 function navigate() {
   if (!library) return;

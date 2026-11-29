@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import { isQuestionArticle } from '../src/content-policy.js';
+import { prioritySelection } from './primary-priorities.mjs';
 
 const a = name => `aipm/docs/${name}.md`;
 const b = name => `aipm-wiki/docs/${name}.md`;
@@ -109,6 +110,18 @@ export function buildQuestionKnowledge(articles, core) {
     const article=byKey.get(`feishu/ai-pm-interview-290/${block}`);
     if (!article || !isQuestionArticle(article)) throw new Error(`AI 主练题缺失：${block}`);
     links[article.id]={mode:'curated',concepts};
+  }
+  for(const entry of prioritySelection){
+    const article=byKey.get(`feishu/ai-pm-interview-290/${entry.block}`);
+    if(!article)throw new Error(`首轮或选练题缺失：${entry.block}`);
+    const readings=entry.readings.map(block=>{
+      const reading=byKey.get(`feishu/ai-pm-knowledge-base/${block}`);
+      if(!reading||reading.source!=='feishu-knowledge')throw new Error(`优先题必须链接知识星球原文：${block}`);
+      const tokens=md.parse(reading.markdown,{}),index=tokens.findIndex(t=>t.type==='heading_open');
+      if(index<0)throw new Error(`知识星球章节标题缺失：${block}`);
+      return {id:reading.id,section:tokens[index+1].content,supplement:false};
+    });
+    links[article.id]={mode:'curated',concepts:entry.concepts,readings};
   }
   const conceptIds = new Set(concepts.map(concept => concept.id));
   for (const [id, link] of Object.entries(links)) if (!link.concepts.length || link.concepts.some(key => !conceptIds.has(key))) throw new Error(`题目知识关联无效：${id}`);
