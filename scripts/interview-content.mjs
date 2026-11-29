@@ -61,17 +61,17 @@ export async function loadInterviewContent({ shared, read, walk, idFor }) {
     const title = markdown.match(/^#\s+(.+)$/m)?.[1] || path.basename(file, '.md');
     const topic = relative.startsWith('01_') ? topicName(path.basename(file, '.md')) : relative.startsWith('02_') ? '知识卡' : relative.startsWith('03_') ? '高频追问' : relative.startsWith('04_') ? '笔试与限时自测' : '答题框架与评分卡';
     if (relative.startsWith('01_')) {
-      const { introduction, questions } = splitInterviewChapter(markdown);
+      const { questions } = splitInterviewChapter(markdown);
       if (!questions.length) throw new Error(`精讲文件没有可识别的题目：${relative}`);
       const chapterKey = `interview-prep/${relative}`;
-      const chapter = append(relative, 'interview-prep', { title, markdown: introduction, topic, kind: 'chapter', isIndex: true });
+      const chapter = append(relative, 'interview-prep', { title, markdown, topic, kind: 'chapter', questionIds: [] });
       for (const question of questions) {
         const entry = append(relative, 'interview-prep', {
           pathKey: `${chapterKey}#q-${question.number}`, title: `Q${question.number}｜${question.title}`,
           markdown: `${question.markdown}\n\n[查看本类框架与其他题目](#/read/${chapter.id})`,
-          topic, kind: 'lesson', questionNo: question.number, section: true,
+          topic, kind: 'lesson', questionNo: question.number, section: true, chapterId: chapter.id,
         });
-        chapter.markdown += `\n\n- [${entry.title.replace(/[\[\]]/g, '')}](#/read/${entry.id})`;
+        chapter.questionIds.push(entry.id);
       }
     } else {
       const isFullManual = relative.endsWith('面试官指南_全文.md');

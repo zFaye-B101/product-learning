@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { routeDefinition, buildTwoWeekRoute } from '../scripts/two-week-route.mjs';
+import { emptyProgress, validateProgress, mergeProgress } from '../src/progress.js';
+
+function fixtureArticles() {
+  const articles = new Map();
+  for (const module of routeDefinition.modules) {
+    for (const { key } of module.readings) articles.set(key, { id: key, pathKey: key, title: '完整原文', sourcePath: '测试/原文.md' });
+    for (const ref of module.questions) {
+      const key = ref.kind === 'question' ? `interview-bank/question/${encodeURIComponent(JSON.stringify([ref.source, ref.original]))}` : `lesson/${ref.number}`;
+      articles.set(key, { id: key, pathKey: key, kind: ref.kind, questionNo: ref.number || ref.original + 1000, track: ref.kind === 'lesson' ? 'pm' : 'ai', title: `测试问题 ${ref.number || ref.original}`, sourcePath: '测试/原文.md' });
+    }
+  }
+  return [...articles.values()];
+}
+
+test('两周路线覆盖每天，重复基线题不增加必练量，题库重排不改变选题', () => {
+  const articles = fixtureArticles(), plan = buildTwoWeekRoute(articles), byId = new Map(articles.map(a => [a.id, a]));
+  assert.deepEqual(plan.modules.flatMap(m => m.days), [1,2,3,4,5,6,7,8,9,10,11,12,13,14]);
+  assert.deepEqual(plan.modules.slice(0, 4).map(m => [m.id, m.days]), [['baseline', [1]], ['users-needs', [2]], ['ai-solutions', [3,4]], ['design', [5]]]);
+  assert.equal(new Set(plan.core).size, 25);
+  assert.deepEqual(plan.core.map(id => byId.get(id)).filter(a => a.kind === 'lesson').map(a => a.questionNo).sort((a,b) => a-b), [1,4,9,10,20,21,22,26,27,30,32,34,41,56,57]);
+  assert.deepEqual(plan.core.filter(id => byId.get(id).kind === 'question').map(id => JSON.parse(decodeURIComponent(id.split('/').at(-1)))[1]).sort((a,b) => a-b), [22,44,58,71,77,92,162,192,209,292]);
+  assert.deepEqual(buildTwoWeekRoute(articles.map(a => a.kind === 'question' ? { ...a, questionNo: a.questionNo + 99 } : a)).core, plan.core);
+  assert.throws(() => buildTwoWeekRoute(articles.filter(a => a.id !== plan.core[0])), /缺少题目/);
+});
+
+test('旧阅读进度兼容；答题自评、阶段笔记单独恢复，备份合并保留较新内容', () => {
+  const old = { version: 1, records: { q: { status: 'done', note: '旧笔记', updatedAt: 10 } }, lastArticle: 'q', updatedAt: 10 };
+  const ids = new Set(['q']), stages = new Set(['project']);
+  const current = validateProgress(old, ids, stages);
+  assert.equal(current.records.q.status, 'done');
+  assert.deepEqual(current.practice, {});
+  const incoming = { ...old, practice: { q: { state: 'prompted', updatedAt: 20 } }, stages: { project: { state: 'ready', note: '记录自己的决策证据', updatedAt: 30 }, unknown: { state: 'ready' } }, updatedAt: 30 };
+  const restored = validateProgress(JSON.parse(JSON.stringify(incoming)), ids, stages);
+  const merged = mergeProgress(current, restored);
+  assert.equal(merged.records.q.status, 'done');
+  assert.equal(merged.practice.q.state, 'prompted');
+  assert.equal(merged.stages.project.note, '记录自己的决策证据');
+  assert.equal(merged.stages.unknown, undefined);
+  merged.practice.q = { state: 'ready', note: '', updatedAt: 50 };
+  assert.equal(mergeProgress(merged, restored).practice.q.state, 'ready');
+  assert.equal(mergeProgress(merged, validateProgress(old, ids, stages)).stages.project.note, '记录自己的决策证据');
+});
+
+test('首页、阶段和练习提供可达原文；薄弱题筛选与掌握状态一致', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  globalThis.window = dom.window; globalThis.document = dom.window.document;
+  const { homeMarkup, moduleMarkup, practiceMarkup } = await import('../src/roadmap.js');
+  const articles = fixtureArticles(), plan = buildTwoWeekRoute(articles), map = new Map(articles.map(a => [a.id, a]));
+  const library = { articles, roadmap: plan, interview: { lessons: 59, questions: 688, rubrics: 500 } }, progress = emptyProgress();
+  const homepage = new JSDOM(homeMarkup(library, progress, map)).window.document;
+  assert.equal(homepage.querySelectorAll('.day-strip a').length, 14);
+  assert.equal(homepage.querySelectorAll('.agenda-row').length, 9);
+  const stage = new JSDOM(moduleMarkup('users-needs', library, progress, map)).window.document;
+  assert.equal(stage.querySelectorAll('[data-practice]').length, 5);
+  assert(stage.querySelector('.route-source-list a[href^="#/read/"]'));
+  const readyId = plan.modules.find(m => m.id === 'users-needs').questions[0];
+  progress.practice[readyId] = { state: 'ready' };
+  const filter = new JSDOM(practiceMarkup(library, progress, map, { track: 'pm', status: 'todo' })).window.document;
+  assert.equal(filter.querySelectorAll('[data-practice]').length, 14);
+  assert(![...filter.querySelectorAll('[data-practice]')].some(el => el.dataset.practice === readyId));
+  dom.window.close();
+});

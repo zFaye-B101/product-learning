@@ -47,6 +47,15 @@ assert(!publicText.includes('__local_library')&&!publicText.includes('__local_as
 for(const article of library.articles){if(article.text.length<200)continue;const sentinel=article.text.slice(80,200);assert(!publicText.includes(sentinel),`发布包包含正文明文：${article.id}`);}
 const ids=new Set(library.articles.map(a=>a.id));
 assert.equal(ids.size,library.articles.length);
+assert.equal(library.roadmap.core.length,25);
+assert.deepEqual(library.roadmap.counts,{pm:15,ai:10});
+assert.deepEqual(library.roadmap.modules.flatMap(m=>m.days),Array.from({length:14},(_,i)=>i+1));
+for(const module of library.roadmap.modules)for(const id of [...module.questions,...module.readings.map(r=>r.id)])assert(ids.has(id),`两周路线链接无效：${module.id}/${id}`);
+let originalsVerified=0;
+for(const article of library.articles)if(article.originalMarkdown!==undefined){
+  assert.equal(article.originalMarkdown,await fs.readFile(path.join(shared,article.sourcePath),'utf8'),`原始 Markdown 存在删改：${article.sourcePath}`);
+  originalsVerified++;
+}
 for(const track of library.curriculum)for(const stage of track.stages)for(const id of stage.readings)assert(ids.has(id),`路线链接无效：${id}`);
 for(const item of library.interview?.start || [])assert(ids.has(item.id),`面试入口无效：${item.title}`);
 for(const article of library.articles)for(const match of article.markdown.matchAll(/\]\(#\/read\/([^\s)]+)\)/g))assert(ids.has(match[1]),`内部阅读链接无效：${article.id}`);
@@ -63,14 +72,18 @@ if(library.interview){
   for(const file of await fs.readdir(path.join(directory,'01_题目精讲'))){
     if(!file.endsWith('.md'))continue;
     const original=await fs.readFile(path.join(directory,'01_题目精讲',file),'utf8');
+    const chapter=library.articles.find(a=>a.kind==='chapter'&&a.sourcePath.endsWith(`/${file}`));
+    assert.equal(chapter?.originalMarkdown,original,`整章原文遗漏：${file}`);
     const starts=[...original.matchAll(/^## Q(\d+)[｜|].+$/gm)];lessonCount+=starts.length;
     for(let i=0;i<starts.length;i++){
       const section=original.slice(starts[i].index,starts[i+1]?.index??original.length).trim();
       const article=library.articles.find(a=>a.kind==='lesson'&&a.questionNo===Number(starts[i][1]));
       assert(article?.markdown.includes(section),`精讲内容遗漏：${file}/Q${starts[i][1]}`);
+      assert(chapter.markdown.includes(section),`整章正文被压缩：${file}/Q${starts[i][1]}`);
+      assert.equal(article.chapterId,chapter.id);
     }
   }
   assert.equal(library.articles.filter(a=>a.kind==='lesson').length,lessonCount);assert.equal(library.interview.lessons,lessonCount);
 }
 for(const article of library.articles)for(const match of article.markdown.matchAll(/asset:([a-f0-9]{32})/g))assert(map[match[1]],`缺少配图：${match[1]}`);
-console.log(JSON.stringify({result:'PASS',articles:library.articles.length,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));
+console.log(JSON.stringify({result:'PASS',articles:library.articles.length,coreQuestions:library.roadmap.counts,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));

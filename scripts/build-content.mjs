@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { deriveKey, encryptBytes, decryptBytes, KDF_ITERATIONS } from '../src/crypto.js';
 import { curriculum } from './curriculum.mjs';
 import { interviewSources, loadInterviewContent } from './interview-content.mjs';
+import { buildTwoWeekRoute } from './two-week-route.mjs';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -73,6 +74,7 @@ const sources = [
   { id: 'feishu-interview', name: '飞书面试 290 题', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
   { id: 'feishu-linked', name: '飞书实操与扩展', author: '各原始资料作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
   ...interviewSources(shared),
+  { id: 'personal-projects', name: '个人项目与决策记录', author: '项目参与者', license: '个人学习与求职材料', date: '2026-11-29', url: 'https://github.com/zFaye-B101/shared', repositoryPath: '找工作资料/产品经理/02-项目案例', dir: path.join(shared, '找工作资料/产品经理/02-项目案例') },
 ];
 for (const source of sources.slice(0, 2)) {
   const files = (await walk(path.join(source.dir, 'docs'))).filter(f => f.endsWith('.md'));
@@ -160,11 +162,22 @@ for (const dir of feishuDirs) {
 const importedInterview = await loadInterviewContent({ shared, read, walk, idFor: stableId });
 articles.push(...importedInterview.articles);
 Object.assign(aliases, importedInterview.aliases);
+const projectSource = sources.find(s => s.id === 'personal-projects');
+if (await exists(projectSource.dir)) for (const file of await walk(projectSource.dir)) {
+  if (path.basename(file) !== '产品迭代与决策记录.md') continue;
+  const markdown = await read(file), relative = path.relative(projectSource.dir, file).replaceAll(path.sep, '/');
+  const pathKey = `personal-projects/${relative}`, id = stableId(pathKey);
+  aliases[pathKey] = id;
+  articles.push({ id, pathKey, title: markdown.match(/^#\s+(.+)$/m)?.[1] || path.basename(file), markdown, file, kind: 'project', source: projectSource.id, sourcePath: path.relative(shared, file), origin: `${projectSource.url}/blob/main/${`${projectSource.repositoryPath}/${relative}`.split('/').map(encodeURIComponent).join('/')}`, category: 'practice', track: 'pm', topic: '个人项目与决策' });
+}
 // Resolve source-relative links without changing source files. Chapters own file links;
 // individual questions retain the same file only as the base for relative assets.
 const byAbsoluteFile = new Map(articles.filter(a => a.file && !a.section).map(a => [path.resolve(a.file), a.id]));
 for (const article of articles) {
   if (article.file) {
+    // Keep the exact UTF-8 source separately from display-only link/image normalization.
+    // The original is encrypted with the library and can be downloaded without rewriting it.
+    if (!article.section) article.originalMarkdown = await read(article.file);
     // Normalize authored HTML images too; code-fenced examples stay untouched.
     const chunks = article.markdown.split(/(^```[^\n]*\n[\s\S]*?^```\s*$)/gm);
     article.markdown = chunks.map((chunk, index) => index % 2 ? chunk : chunk.replace(/<img\b[^>]*>/gi, tag => {
@@ -206,7 +219,7 @@ for (const track of curriculum) for (const stage of track.stages) {
   });
 }
 const library = {
-  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview,
+  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview, roadmap: buildTwoWeekRoute(articles),
   sources: sources.map(({ dir, ...s }) => ({ ...s, count: articles.filter(a => a.source === s.id).length })),
   assets: Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, { mime: asset.mime, size: asset.size }])),
   externalReferences: [{ title: 'get259/AIPM', url: 'https://github.com/get259/AIPM', description: '按原收录约定，仅保留链接。' }],
