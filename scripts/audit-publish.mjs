@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { deriveKey, decryptBytes } from '../src/crypto.js';
+import MarkdownIt from 'markdown-it';
 
 const root=process.cwd(), output=path.resolve(process.argv[2] || 'dist');
 const shared=path.resolve(process.env.SHARED_ROOT || '../shared');
@@ -51,6 +52,17 @@ assert.equal(library.roadmap.core.length,25);
 assert.deepEqual(library.roadmap.counts,{pm:15,ai:10});
 assert.deepEqual(library.roadmap.modules.flatMap(m=>m.days),Array.from({length:14},(_,i)=>i+1));
 for(const module of library.roadmap.modules)for(const id of [...module.questions,...module.readings.map(r=>r.id)])assert(ids.has(id),`两周路线链接无效：${module.id}/${id}`);
+const articlesById=new Map(library.articles.map(a=>[a.id,a])), markdown=new MarkdownIt();
+const concepts=new Map(library.knowledge.concepts.map(c=>[c.id,c]));
+assert.deepEqual(new Set(library.knowledge.questions),new Set(library.articles.filter(a=>a.kind==='question'||a.kind==='lesson').map(a=>a.id)));
+for(const concept of concepts.values())for(const reading of concept.readings){
+  const article=articlesById.get(reading.id);assert(article,`知识原文缺失：${reading.id}`);
+  assert(['knowledge','resource'].includes(article.contentType),`知识入口不能替代为面试答案：${reading.id}`);
+  const tokens=markdown.parse(article.markdown,{});
+  assert(tokens.some((token,index)=>token.type==='heading_open'&&tokens[index+1]?.content===reading.section),`知识章节失效：${reading.section}`);
+}
+for(const id of library.knowledge.questions){const link=library.knowledge.links[id];assert(link?.concepts.length&&link.concepts.every(key=>concepts.has(key)),`题目知识关联缺失：${id}`);}
+for(const id of library.roadmap.core)assert.equal(library.knowledge.links[id].mode,'curated');
 let originalsVerified=0;
 for(const article of library.articles)if(article.originalMarkdown!==undefined){
   assert.equal(article.originalMarkdown,await fs.readFile(path.join(shared,article.sourcePath),'utf8'),`原始 Markdown 存在删改：${article.sourcePath}`);
@@ -66,7 +78,7 @@ if(library.interview){
   const questions=library.articles.filter(a=>a.kind==='question'),rubrics=library.articles.filter(a=>a.kind==='rubric');
   assert.equal(questions.length,bank.length);assert.equal(rubrics.length,manual.length);
   assert.equal(library.interview.questions,bank.length);assert.equal(library.interview.rubrics,manual.length);
-  for(const row of bank){const article=questions.find(a=>a.questionNo===row.no);assert(article?.markdown.includes(row.answer.trim()),`题库答案遗漏：${row.no}`);assert.equal(article.interviewRole,row.track);}
+  for(const row of bank){const article=questions.find(a=>a.questionNo===row.no);assert(article?.markdown.includes(row.answer.trim()),`题库答案遗漏：${row.no}`);assert.equal(article.answerMarkdown,row.answer,`练习页答案被改写：${row.no}`);assert.equal(article.interviewRole,row.track);}
   for(const row of manual){const article=rubrics.find(a=>a.questionNo===row.i);for(const field of ['kaocha','low','high','supp','score'])assert(article?.markdown.includes(row[field].trim()),`评分字段遗漏：${row.i}/${field}`);}
   let lessonCount=0;
   for(const file of await fs.readdir(path.join(directory,'01_题目精讲'))){
@@ -86,4 +98,4 @@ if(library.interview){
   assert.equal(library.articles.filter(a=>a.kind==='lesson').length,lessonCount);assert.equal(library.interview.lessons,lessonCount);
 }
 for(const article of library.articles)for(const match of article.markdown.matchAll(/asset:([a-f0-9]{32})/g))assert(map[match[1]],`缺少配图：${match[1]}`);
-console.log(JSON.stringify({result:'PASS',articles:library.articles.length,coreQuestions:library.roadmap.counts,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));
+console.log(JSON.stringify({result:'PASS',articles:library.articles.length,coreQuestions:library.roadmap.counts,questionsWithKnowledge:library.knowledge.questions.length,knowledgeConcepts:concepts.size,knowledgeSections:library.knowledge.concepts.flatMap(c=>c.readings).length,originalMarkdownVerified:originalsVerified,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));

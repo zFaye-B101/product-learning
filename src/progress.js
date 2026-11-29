@@ -1,4 +1,4 @@
-export const emptyProgress = () => ({ version: 1, records: {}, practice: {}, stages: {}, lastArticle: null, updatedAt: 0 });
+export const emptyProgress = () => ({ version: 1, records: {}, practice: {}, stages: {}, lastArticle: null, lastQuestion: null, updatedAt: 0 });
 export const practiceState = record => ['todo', 'prompted', 'ready'].includes(record?.state) ? record.state : 'todo';
 export function validateProgress(input, validIds, validStages = new Set()) {
   if (!input || input.version !== 1 || !input.records || Array.isArray(input.records) || typeof input.records !== 'object') throw new Error('这不是有效的学习进度备份。');
@@ -14,6 +14,7 @@ export function validateProgress(input, validIds, validStages = new Set()) {
     };
   }
   clean.lastArticle = validIds.has(input.lastArticle) ? input.lastArticle : null;
+  clean.lastQuestion = validIds.has(input.lastQuestion) ? input.lastQuestion : null;
   for (const [field, allowed] of [['practice', validIds], ['stages', validStages]]) {
     if (!input[field] || typeof input[field] !== 'object' || Array.isArray(input[field])) continue;
     for (const [id, value] of Object.entries(input[field])) {
@@ -36,6 +37,7 @@ export function mergeProgress(current, imported) {
     }
   }
   if (imported.updatedAt >= current.updatedAt) merged.lastArticle = imported.lastArticle;
+  if (imported.updatedAt >= current.updatedAt && imported.lastQuestion) merged.lastQuestion = imported.lastQuestion;
   merged.updatedAt = Math.max(current.updatedAt, imported.updatedAt);
   return merged;
 }

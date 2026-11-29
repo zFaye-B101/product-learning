@@ -6,6 +6,7 @@ import { deriveKey, encryptBytes, decryptBytes, KDF_ITERATIONS } from '../src/cr
 import { curriculum } from './curriculum.mjs';
 import { interviewSources, loadInterviewContent } from './interview-content.mjs';
 import { buildTwoWeekRoute } from './two-week-route.mjs';
+import { buildQuestionKnowledge, contentType } from './question-knowledge.mjs';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -208,6 +209,7 @@ for (const article of articles) {
     }
   }
   article.text = cleanText(article.markdown);
+  article.contentType = contentType(article);
   article.summary ||= article.text.replace(article.title, '').trim().slice(0, 165);
   article.minutes = Math.max(1, Math.ceil(article.text.length / 650));
   delete article.file;
@@ -218,8 +220,9 @@ for (const track of curriculum) for (const stage of track.stages) {
     return aliases[key];
   });
 }
+const roadmap = buildTwoWeekRoute(articles);
 const library = {
-  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview, roadmap: buildTwoWeekRoute(articles),
+  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview, roadmap, knowledge: buildQuestionKnowledge(articles, roadmap.core),
   sources: sources.map(({ dir, ...s }) => ({ ...s, count: articles.filter(a => a.source === s.id).length })),
   assets: Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, { mime: asset.mime, size: asset.size }])),
   externalReferences: [{ title: 'get259/AIPM', url: 'https://github.com/get259/AIPM', description: '按原收录约定，仅保留链接。' }],

@@ -29,6 +29,7 @@ export function bankArticle(row) {
   const identity = encodeURIComponent(JSON.stringify([row.source, row.orig]));
   return {
     pathKey: `interview-bank/question/${identity}`, title: label(row.title), kind: 'question', questionNo: row.no,
+    answerMarkdown: String(row.answer),
     topic: topicName(row.cat), interviewRole: row.track, track: row.track === 'AI 产品' ? 'ai' : 'pm',
     summary: `${label(row.track)} · ${topicName(row.cat)}。先作答，再展开${row.type === '要点' ? '参考要点' : '参考答案'}。`,
     markdown: `# ${label(row.title)}\n\n题库编号：${row.no} · 岗位方向：${label(row.track)}\n\n原始题库：${label(row.source)} · 原题编号：${label(row.orig)}\n\n## 先试着回答\n\n先组织自己的思路，再展开原题库的${row.type === '要点' ? '参考要点' : '参考答案'}。可以把自己的回答记在下方学习笔记中。\n\n<details class="interview-answer"><summary>查看${row.type === '要点' ? '参考要点' : '参考答案'}</summary>\n\n${String(row.answer).trim()}\n\n</details>`,

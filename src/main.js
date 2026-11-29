@@ -1,5 +1,6 @@
 import './style.css';
 import './roadmap.css';
+import './questions.css';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
@@ -7,7 +8,8 @@ import { gunzipSync } from 'fflate';
 import { deriveKey, encryptBytes, decryptBytes, fromBase64, toBase64 } from './crypto.js';
 import { emptyProgress, validateProgress, mergeProgress, practiceState } from './progress.js';
 import { renderMarkdown, renderDiagrams, escapeHtml as esc } from './reader.js';
-import { homeMarkup, moduleMarkup, practiceMarkup, workspaceMarkup, readerPracticeMarkup, routeProgressMarkup } from './roadmap.js';
+import { scheduleMarkup, moduleMarkup, workspaceMarkup, routeProgressMarkup } from './roadmap.js';
+import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeContextMarkup, typeLabels } from './questions.js';
 
 const icons = {
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
@@ -37,7 +39,7 @@ const categories = { pm: '通用产品', ai: 'AI 专项', practice: '项目与�
 const app = document.querySelector('#app');
 let library, vault, vaultKey, progress = emptyProgress(), articleMap = new Map(), searchWorker;
 let route = {}, results = [], visibleCount = 40, searchId = 0, currentArticle, imageObserver;
-let saveQueue = Promise.resolve(), noteTimer, stageNoteTimer, scrollTimer, isPreview = false, progressWritable = true;
+let saveQueue = Promise.resolve(), noteTimer, stageNoteTimer, questionNoteTimer, scrollTimer, isPreview = false, progressWritable = true;
 const assetUrls = new Map();
 const record = id => progress.records[id] || { status: 'new', saved: false, note: '', scroll: 0, updatedAt: 0 };
 const storageKey = () => isPreview ? 'pm-learning-preview-v1' : `pm-learning-${vault.id}`;
@@ -54,7 +56,7 @@ async function fetchBytes(url) {
 function unlockScreen(error = '') {
   app.innerHTML = `<main class="unlock-layout" id="main-content">
     <section class="unlock-intro"><a class="brand brand-large" href="#">${icon('book')}<span>产品学习手册</span></a>
-      <div class="unlock-copy"><h1>把每一次阅读，<br>接到真实的产品问题。</h1><p>通用产品基本功与 AI 应用专项，<br>在一个属于你的学习空间里，循序连接。</p></div>
+      <div class="unlock-copy"><h1>从一个问题出发，<br>找到需要的知识。</h1><p>直接尝试通用产品与 AI 应用题，<br>遇到卡点，再回到知识原文。</p></div>
       <div class="unlock-paths"><span>${icon('target')} 通用产品</span><span>${icon('ai')} AI 应用</span><span>${icon('case')} 项目与面试</span></div>
       <p class="unlock-footer">从理解用户开始，走到可验证的产品方案。</p></section>
     <section class="unlock-form-wrap"><form id="unlock-form" class="unlock-form">
@@ -119,11 +121,16 @@ function saveStageNotes() {
     if (field.value !== (progress.stages[field.dataset.stageNote]?.note || '')) updateRouteRecord('stages', field.dataset.stageNote, { note: field.value });
   }
 }
+function saveQuestionNote() {
+  clearTimeout(questionNoteTimer);
+  const field = document.querySelector('[data-question-note]');
+  if (field && field.value !== (progress.practice[field.dataset.questionNote]?.note || '')) updateRouteRecord('practice', field.dataset.questionNote, { note: field.value });
+}
 async function enterLibrary() {
   articleMap = new Map(library.articles.map(a => [a.id, a]));
   await loadProgress();
   searchWorker = new Worker(new URL('./search-worker.js', import.meta.url), { type: 'module' });
-  searchWorker.postMessage({ type: 'init', data: library.articles.map(({ markdown, originalMarkdown, sourcePath, origin, ...a }) => a) });
+  searchWorker.postMessage({ type: 'init', data: library.articles.map(({ markdown, originalMarkdown, answerMarkdown, sourcePath, origin, ...a }) => a) });
   searchWorker.onmessage = ({ data }) => {
     if (data.type === 'results' && data.id === searchId && route.page === 'library') {
       results = data.results; renderSearchResults();
@@ -132,22 +139,28 @@ async function enterLibrary() {
   app.innerHTML = `<div class="app-shell"><button class="sidebar-shade" aria-label="关闭导航"></button><aside class="sidebar" aria-label="主导航">
     <a class="brand" href="#/home">${icon('book')}<span>产品学习手册<small>你的产品成长笔记</small></span></a>
     <nav class="primary-nav">
-      ${nav('home','route','两周准备路线')}${nav('practice','target','真题训练')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
-      <div class="nav-label">按学习方向</div>
-      ${nav('library?category=pm','target','通用产品')}${nav('library?category=ai','ai','AI 专项')}${nav('library?category=practice','case','项目与案例')}${nav('library?category=interview','book','面试与求职')}${nav('library?category=tools','settings','工具与资源')}
+      ${nav('home','target','开始练题')}${nav('practice','case','题目训练')}${nav('knowledge','book','知识地图')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
       <div class="nav-label">我的空间</div>
-      ${nav('saved','bookmark','我的收藏')}${nav('progress','chart','学习进度')}${nav('settings','settings','设置与备份')}
+      ${nav('schedule','route','两周时间安排')}${nav('saved','bookmark','我的收藏')}${nav('progress','chart','学习进度')}${nav('settings','settings','设置与备份')}
     </nav><div class="sidebar-bottom"><div id="sidebar-progress"></div><button class="lock-button" data-action="lock">${icon('lock')} ${isPreview ? '查看解锁入口' : '锁定学习空间'}</button></div>
   </aside><div class="workspace"><header class="topbar"><button class="icon-button mobile-menu" aria-label="打开导航" data-action="menu">${icon('menu')}</button>
     <form id="global-search" class="global-search" role="search"><label class="sr-only" for="global-query">搜索全部资料</label>${icon('search')}<input id="global-query" type="search" placeholder="搜索问题、概念或关键词" autocomplete="off"><kbd>⌘ K</kbd></form>
     <span class="privacy-status">${icon('lock')} ${isPreview ? '本地预览' : '私人学习空间'}</span></header><main id="main-content" tabindex="-1"></main><footer class="workspace-footer"><span>阅读、思考，再动手验证。</span><a href="#/settings">资料来源与备份</a></footer></div></div>`;
-  document.querySelector('#global-search').onsubmit = event => { event.preventDefault(); const q = document.querySelector('#global-query').value.trim(); location.hash = `/library?q=${encodeURIComponent(q)}`; };
+  document.querySelector('#global-search').onsubmit = event => { event.preventDefault(); const q = document.querySelector('#global-query').value.trim(); location.hash = `/library?q=${encodeURIComponent(q)}${route.page === 'knowledge' || route.type === 'knowledge' ? '&type=knowledge' : ''}`; };
+  app.addEventListener('submit', event => {
+    if (!event.target.matches('[data-question-search]')) return;
+    event.preventDefault(); const params = new URLSearchParams();
+    for (const key of ['scope','track','status','concept']) if (route[key]) params.set(key,route[key]);
+    const q = document.querySelector('#question-query').value.trim(); if (q) params.set('q',q);
+    location.hash = `/practice?${params}`;
+  });
   app.addEventListener('click', onClick);
   app.addEventListener('change', event => {
     const select = event.target;
     if (select.matches('[data-practice]')) {
+      saveQuestionNote();
       updateRouteRecord('practice', select.dataset.practice, { state: select.value });
-      if (route.page === 'practice') setMain(practiceMarkup(library, progress, articleMap, route));
+      if (route.page === 'practice') setMain(practiceMarkup(library, progress, articleMap, route, visibleCount));
       toast('答题自评已保存；阅读状态保持独立。');
     } else if (select.matches('[data-stage]')) {
       saveStageNotes(); updateRouteRecord('stages', select.dataset.stage, { state: select.value });
@@ -156,6 +169,10 @@ async function enterLibrary() {
   });
   app.addEventListener('input', event => {
     if (event.target.matches('[data-stage-note]')) { clearTimeout(stageNoteTimer); stageNoteTimer = setTimeout(saveStageNotes, 450); }
+    if (event.target.matches('[data-question-note]')) {
+      document.querySelector('#draft-status').textContent = '正在保存草稿…'; clearTimeout(questionNoteTimer);
+      questionNoteTimer = setTimeout(() => { saveQuestionNote(); const status = document.querySelector('#draft-status'); if (status) status.textContent = '草稿已保存'; },450);
+    }
   });
   document.querySelector('.sidebar-shade').onclick = () => document.body.classList.remove('menu-open');
   window.addEventListener('hashchange', navigate);
@@ -172,19 +189,22 @@ function updateSidebarProgress() {
 function parseRoute() {
   const [url, query] = (location.hash.slice(1) || '/home').split('?');
   const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
-  return { page: parts[0] || 'home', id: parts[1], category: params.get('category') || '', source: params.get('source') || '', q: params.get('q') || '', status: params.get('status') || '', topic: params.get('topic') || '', role: params.get('role') || '', track: params.get('track') || '', stage: params.get('stage') || '' };
+  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept'].map(key=>[key,params.get(key)||''])) };
 }
 function navigate() {
   if (!library) return;
   clearTimeout(noteTimer); saveCurrentNote(); currentArticle = null; imageObserver?.disconnect();
   route = parseRoute(); visibleCount = 40; document.body.classList.remove('menu-open');
-  for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === (route.page === 'plan' || route.page === 'curriculum' ? 'home' : route.page === 'library' && route.category ? `library?category=${route.category}` : route.page));
+  for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === (['plan','curriculum'].includes(route.page) ? 'schedule' : route.page === 'question' ? 'practice' : route.page));
   document.querySelector('#global-query').value = route.q || '';
-  const main = document.querySelector('#main-content'); main.className = route.page === 'read' ? 'reading-main' : '';
+  const main = document.querySelector('#main-content'); main.className = route.page === 'read' ? `reading-main ${route.from ? 'with-question' : ''}` : route.page === 'question' ? 'question-main' : '';
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (route.page === 'home') setMain(homeMarkup(library, progress, articleMap));
+  else if (route.page === 'schedule') setMain(scheduleMarkup(library, progress, articleMap));
+  else if (route.page === 'knowledge') setMain(knowledgeMarkup(library, articleMap, route));
+  else if (route.page === 'question') renderQuestion(route.id);
   else if (route.page === 'plan') setMain(moduleMarkup(route.id, library, progress, articleMap));
-  else if (route.page === 'practice') setMain(practiceMarkup(library, progress, articleMap, route));
+  else if (route.page === 'practice') setMain(practiceMarkup(library, progress, articleMap, route, visibleCount));
   else if (route.page === 'workspace') setMain(workspaceMarkup(library, progress, articleMap));
   else if (route.page === 'curriculum') renderCurriculum();
   else if (route.page === 'library') renderLibrary();
@@ -193,13 +213,13 @@ function navigate() {
   else if (route.page === 'progress') renderProgress();
   else if (route.page === 'settings') renderSettings();
   else main.innerHTML = empty('页面没有找到', '可以从学习路线重新开始。', '#/home', '回到学习路线');
-  document.title = route.page === 'read' ? `${articleMap.get(route.id)?.title || '阅读'} · 产品学习手册` : '产品学习手册';
+  document.title = ['read','question'].includes(route.page) ? `${articleMap.get(route.id)?.title || '阅读'} · 产品学习手册` : '产品学习手册';
 }
 const setMain = html => { document.querySelector('#main-content').innerHTML = html; };
 const empty = (title, body, href, label) => `<div class="empty-state">${icon('book')}<h2>${esc(title)}</h2><p>${esc(body)}</p>${href ? `<a class="button secondary" href="${href}">${esc(label)}</a>` : ''}</div>`;
 function renderCurriculum() {
   const last = articleMap.get(progress.lastArticle);
-  setMain(`<div class="page-heading"><div><h1>扩展学习路线</h1><p>两周路线以外，按具体问题补充阅读；这里的篇数不计入两周核心任务。</p></div><a href="#/home" class="button secondary">回到两周路线 ${icon('arrow')}</a></div>
+  setMain(`<div class="page-heading"><div><h1>扩展学习路线</h1><p>两周路线以外，按具体问题补充阅读；这里的篇数不计入两周核心任务。</p></div><a href="#/schedule" class="button secondary">回到两周时间安排 ${icon('arrow')}</a></div>
     ${last ? `<a href="#/read/${last.id}" class="continue-reading"><span class="continue-symbol">${icon('book')}</span><span><small>继续上次阅读</small><strong>${esc(last.title)}</strong></span><span class="continue-meta">${Math.round(record(last.id).scroll*100)}% ${icon('arrow')}</span></a>` : `<div class="start-note">${icon('route')}<p><strong>先选一个熟悉的产品或场景。</strong> 一边阅读，一边积累需求分析、原型、评测和复盘。</p></div>`}
     <div class="track-grid">${library.curriculum.map(track => {
       const ids = track.stages.flatMap(s=>s.readings), count = ids.filter(id=>record(id).status === 'done').length;
@@ -214,7 +234,7 @@ function renderCurriculum() {
     <section class="source-strip"><div><h2>资料就在手边</h2><p>不同来源统一检索，原始出处随时可查。</p></div><div class="source-links">${library.sources.map(s=>`<a href="#/library?source=${s.id}"><span>${esc(s.name)}</span><strong>${s.count}</strong></a>`).join('')}</div></section>`);
 }
 function interviewOverview() {
-  if (!library.interview || route.category !== 'interview' || route.source || route.q || route.topic || route.role) return '';
+  if (!library.interview || route.type === 'knowledge' || route.category !== 'interview' || route.source || route.q || route.topic || route.role) return '';
   const info = library.interview;
   const collections = [
     ['interview-prep', '精讲与练习', `${info.lessons} 道精讲，配合知识卡与笔试练习`],
@@ -224,11 +244,11 @@ function interviewOverview() {
   return `<section class="interview-guide" aria-label="面试准备入口"><h2>从答题框架开始，再按岗位练习</h2><div class="interview-start">${info.start.map(item => `<a href="#/read/${item.id}">${esc(item.title)}</a>`).join('')}</div><div class="interview-collections">${collections.map(([source, title, description]) => `<a href="#/library?category=interview&source=${source}"><strong>${title}</strong><span>${description}</span></a>`).join('')}</div></section>`;
 }
 function renderLibrary() {
-  const title = route.q ? `搜索「${esc(route.q)}」` : route.source ? esc(sourceName(route.source)) : route.category ? categories[route.category] : '全部学习资料';
-  const candidates = library.articles.filter(a => (!route.category || a.category === route.category) && (!route.source || a.source === route.source));
+  const title = route.q ? `搜索「${esc(route.q)}」` : route.source ? esc(sourceName(route.source)) : route.category ? categories[route.category] : typeLabels[route.type] || '全部学习资料';
+  const candidates = library.articles.filter(a => (!route.category || a.category === route.category) && (!route.source || a.source === route.source) && (!route.type || a.contentType === route.type));
   const roles = ['AI 产品', 'B 端/SaaS', 'C 端产品', '运营'].filter(role => candidates.some(a => a.interviewRole === role));
   const topics = [...new Set(candidates.filter(a => !route.role || a.interviewRole === route.role).map(a => a.topic).filter(Boolean))].sort((a,b) => a.localeCompare(b,'zh-CN'));
-  setMain(`<div class="page-heading"><div><h1>${title}</h1><p>${route.q ? '搜索覆盖标题与正文，支持多个关键词组合。' : '按当前任务查阅，也可以从学习路线循序进入。'}</p></div><span class="count-badge">${library.articles.length} 篇资料</span></div>
+  setMain(`<div class="page-heading"><div><h1>${title}</h1><p>${route.q ? '搜索覆盖标题与正文，支持多个关键词组合。' : '按当前问题查阅，可区分知识原文、题目、面试参考和项目材料。'}</p></div><span class="count-badge">${library.articles.length} 篇资料</span></div>
     ${interviewOverview()}
     <div class="library-filters"><div class="filter-tabs" role="group" aria-label="资料分类"><button class="filter-tab ${!route.category?'selected':''}" data-category="">全部</button>${Object.entries(categories).map(([id,name])=>`<button class="filter-tab ${route.category===id?'selected':''}" data-category="${id}">${name}</button>`).join('')}</div><div class="select-filters"><label>来源<select id="source-filter"><option value="">全部来源</option>${library.sources.map(s=>`<option value="${s.id}" ${route.source===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label><label>状态<select id="status-filter"><option value="">全部状态</option><option value="new" ${route.status==='new'?'selected':''}>未开始</option><option value="reading" ${route.status==='reading'?'selected':''}>学习中</option><option value="done" ${route.status==='done'?'selected':''}>已完成</option></select></label></div></div>
     <div class="results-heading" id="results-heading" role="status">正在查找资料…</div><div id="search-results" class="article-list"><div class="loading-row">正在检索正文…</div></div><div id="load-more"></div>`);
@@ -238,14 +258,16 @@ function renderLibrary() {
   document.querySelector('.select-filters').insertAdjacentHTML('beforeend', `${roles.length ? `<label>岗位方向<select id="role-filter"><option value="">全部岗位</option>${options(roles,route.role)}</select></label>` : ''}<label>主题<select id="topic-filter"><option value="">全部主题</option>${options(topics,route.topic)}</select></label>`);
   document.querySelector('#role-filter')?.addEventListener('change',e=>changeFilter('role',e.target.value));
   document.querySelector('#topic-filter').onchange = e=>changeFilter('topic',e.target.value);
-  searchWorker.postMessage({ type: 'search', id: ++searchId, query: route.q, filters: { category: route.category, source: route.source, topic: route.topic, role: route.role } });
+  document.querySelector('.select-filters').insertAdjacentHTML('afterbegin', `<label>内容类型<select id="type-filter"><option value="">全部类型</option>${Object.entries(typeLabels).map(([id,label]) => `<option value="${id}" ${route.type===id?'selected':''}>${label}</option>`).join('')}</select></label>`);
+  document.querySelector('#type-filter').onchange = e=>changeFilter('type',e.target.value);
+  searchWorker.postMessage({ type: 'search', id: ++searchId, query: route.q, filters: { category: route.category, source: route.source, topic: route.topic, role: route.role, type: route.type } });
 }
 function changeFilter(key,value) {
   const params = new URLSearchParams();
   const next = { ...route, [key]: value };
-  if (key === 'category' || key === 'source') { next.topic = ''; next.role = ''; }
+  if (['category','source','type'].includes(key)) { next.topic = ''; next.role = ''; }
   if (key === 'role') next.topic = '';
-  for (const name of ['q','category','source','status','topic','role']) if (next[name]) params.set(name,next[name]);
+  for (const name of ['q','category','source','status','topic','role','type']) if (next[name]) params.set(name,next[name]);
   location.hash = `/library?${params}`;
 }
 function highlight(text,query) {
@@ -256,7 +278,7 @@ function highlight(text,query) {
 }
 function articleRow(a, snippet = a.summary, query = '') {
   const r = record(a.id);
-  return `<article class="article-row"><div class="article-kind ${a.track}">${icon(a.category==='interview'?'case':a.track==='pm'?'target':'ai')}</div><a class="article-row-content" href="#/read/${a.id}"><div class="article-row-top"><span class="topic">${esc(a.topic)}</span>${a.isIndex?'<span class="index-label">目录</span>':''}<span class="read-status ${r.status}">${r.status==='done'?'已完成':r.status==='reading'?'学习中':''}</span></div><h2>${highlight(a.title,query)}</h2><p>${highlight(snippet,query)}</p><div class="article-meta"><span>${esc(sourceName(a.source))}</span><span>约 ${a.minutes} 分钟</span></div></a><button class="icon-button save-article ${r.saved?'is-saved':''}" data-action="save" data-id="${a.id}" aria-label="${r.saved?'取消收藏':'收藏'}：${esc(a.title)}" aria-pressed="${r.saved}">${icon('bookmark')}</button></article>`;
+  return `<article class="article-row"><div class="article-kind ${a.track}">${icon(a.category==='interview'?'case':a.track==='pm'?'target':'ai')}</div><a class="article-row-content" href="#/${a.contentType==='question'?'question':'read'}/${a.id}"><div class="article-row-top"><span class="content-type">${typeLabels[a.contentType] || '资料'}</span><span class="topic">${esc(a.topic)}</span>${a.isIndex?'<span class="index-label">目录</span>':''}<span class="read-status ${r.status}">${r.status==='done'?'已完成':r.status==='reading'?'学习中':''}</span></div><h2>${highlight(a.title,query)}</h2><p>${highlight(snippet,query)}</p><div class="article-meta"><span>${esc(sourceName(a.source))}</span><span>约 ${a.minutes} 分钟</span></div></a><button class="icon-button save-article ${r.saved?'is-saved':''}" data-action="save" data-id="${a.id}" aria-label="${r.saved?'取消收藏':'收藏'}：${esc(a.title)}" aria-pressed="${r.saved}">${icon('bookmark')}</button></article>`;
 }
 function renderSearchResults() {
   const filtered = results.filter(r=>!route.status || record(r.id).status===route.status);
@@ -281,17 +303,39 @@ function renderArticle(id) {
   const body = a.kind && leadingHeading?.[1].trim() === a.title.trim() ? a.markdown.slice(leadingHeading[0].length) : a.markdown;
   const {html,toc,diagrams} = renderMarkdown(body), source = library.sources.find(s=>s.id===a.source);
   const originalArticle = a.chapterId ? articleMap.get(a.chapterId) : a;
-  const stageQuery = route.stage ? `?stage=${encodeURIComponent(route.stage)}` : '';
+  const context = new URLSearchParams();
+  if (route.from) context.set('from',route.from);
+  if (route.stage) context.set('stage',route.stage);
+  const stageQuery = context.size ? `?${context}` : '';
   setMain(`<div class="reader-top"><a href="#/library${a.category?`?category=${a.category}`:''}" class="back-link">${icon('back')} ${categories[a.category] || '资料库'}</a><div class="reader-buttons"><button class="button secondary ${previous.saved?'is-saved':''}" data-action="save" data-id="${id}">${icon('bookmark')} ${previous.saved?'已收藏':'收藏'}</button><button class="button ${previous.status==='done'?'secondary':'primary'}" id="complete-button" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'已完成 · 重新学习':'标记为已完成'}</button></div></div>
+    ${knowledgeContextMarkup(a, library, articleMap, route.from)}
     <div class="reader-layout"><article class="reader-article"><header class="article-header"><div class="article-topic"><span class="topic-label ${a.track}">${categories[a.category]}</span><span>${esc(a.topic)}</span></div><h1 tabindex="-1">${esc(a.title)}</h1><div class="article-meta"><span>${esc(source.name)}</span><span>${icon('clock')} 约 ${a.minutes} 分钟</span><span>快照 ${source.date}</span></div></header>
-      ${readerPracticeMarkup(a, library, progress, route.stage)}
       ${a.originalMarkdown || a.chapterId ? `<div class="original-access">${a.chapterId ? `<a href="#/read/${a.chapterId}${stageQuery}">阅读整章原文</a>` : '<span>完整原文</span>'}${originalArticle?.originalMarkdown ? `<button class="text-button" data-action="original" data-id="${originalArticle.id}">${icon('download')} 下载原始 Markdown</button>` : ''}</div>` : ''}
-      ${a.questionIds?.length ? `<details class="chapter-questions"><summary>按题练习（整章原文在下方）</summary><ul>${a.questionIds.map(q => `<li><a href="#/read/${q}${stageQuery}">${esc(articleMap.get(q).title)}</a></li>`).join('')}</ul></details>` : ''}
+      ${a.questionIds?.length ? `<details class="chapter-questions"><summary>按题练习（整章原文在下方）</summary><ul>${a.questionIds.map(q => `<li><a href="#/question/${q}">${esc(articleMap.get(q).title)}</a></li>`).join('')}</ul></details>` : ''}
       <div class="article-content">${html}</div>
       <section class="reading-notes"><h2>把这次阅读留下来</h2><p>写下一个判断、一个疑问，或你准备尝试的动作。</p><label class="sr-only" for="article-note">本篇学习笔记</label><textarea id="article-note" rows="5" maxlength="30000" placeholder="例如：我会如何把这个方法用到自己的项目里？">${esc(previous.note)}</textarea><div class="notes-footer"><span id="note-status">笔记随学习进度保存在当前浏览器</span><button class="button primary" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'重新学习':'完成这篇阅读'}</button></div></section>
       <section class="source-note"><h2>资料来源</h2><p>${esc(source.author)} · ${esc(source.license)}</p><p>此处按归档快照呈现。产品能力、价格与招聘信息请结合原始来源核对。</p>${a.origin?`<a href="${esc(a.origin)}" target="_blank" rel="noopener noreferrer">打开原始出处 ${icon('external')}</a>`:''}</section></article>
       <aside class="reader-toc" aria-label="文章目录"><h2>本篇目录</h2><div class="toc-links">${toc.filter(t=>t.level<=3).slice(0,80).map(t=>`<a href="#${t.id}" data-scroll="${t.id}" class="toc-level-${t.level}">${esc(t.title)}</a>`).join('') || '<p class="muted">这是一篇短文。</p>'}</div><div class="reading-position"><span>阅读位置</span><strong id="reading-percent">${Math.round(savedScroll*100)}%</strong><div class="progress-bar"><span id="reading-position-bar" style="width:${savedScroll*100}%"></span></div></div></aside></div>`);
   document.querySelector('#article-note').addEventListener('input',()=>{ document.querySelector('#note-status').textContent='正在保存…'; clearTimeout(noteTimer); noteTimer=setTimeout(()=>{saveCurrentNote();document.querySelector('#note-status').textContent='笔记已保存到当前浏览器';},450); });
+  enhanceArticleContent(toc,diagrams);
+  if (route.section) {
+    const section = toc.find(item => item.title === route.section);
+    if (section) requestAnimationFrame(() => {
+      const target = document.getElementById(section.id);
+      target?.classList.add('reading-target'); target?.setAttribute('tabindex','-1');
+      target?.scrollIntoView({block:'start',behavior:'instant'}); target?.focus({preventScroll:true});
+    });
+    else toast('未找到对应章节，已打开完整原文，可通过目录查找。');
+  } else if(savedScroll>0 && savedScroll<0.98) requestAnimationFrame(()=>window.scrollTo({top:savedScroll*Math.max(0,document.documentElement.scrollHeight-innerHeight),behavior:'instant'}));
+}
+function renderQuestion(id) {
+  const article = articleMap.get(id);
+  if (!article || !library.knowledge.questions.includes(id)) return setMain(empty('没有找到这道题','请从题目训练中重新选择。','#/practice','查看题目'));
+  progress.lastQuestion = id; progress.updatedAt = Date.now(); saveProgress();
+  const rendered = exerciseMarkup(article,library,progress,articleMap);
+  setMain(rendered.html); enhanceArticleContent(rendered.toc,rendered.diagrams);
+}
+function enhanceArticleContent(toc,diagrams) {
   imageObserver = new IntersectionObserver(entries=>{ for(const entry of entries) if(entry.isIntersecting) { const img=entry.target; imageObserver.unobserve(img); assetUrl(img.dataset.asset).then(url=>{if(img.isConnected)img.src=url;}).catch(()=>{img.alt='配图加载失败，请刷新后重试';}); } },{rootMargin:'500px'});
   document.querySelectorAll('img[data-asset]').forEach(img=>imageObserver.observe(img));
   renderDiagrams(document.querySelector('.article-content'), diagrams).catch(()=>toast('流程图加载失败，原文代码仍可阅读。'));
@@ -302,9 +346,8 @@ function renderArticle(id) {
     if(anchor.dataset.downloadAsset) { event.preventDefault();assetUrl(anchor.dataset.downloadAsset).then(url=>window.open(url,'_blank','noopener')).catch(e=>toast(e.message)); }
     else if(anchor.hash && !anchor.hash.startsWith('#/')) { event.preventDefault(); const label=anchor.textContent.trim();const target=toc.find(t=>t.title===label||t.id===anchor.hash.slice(1));if(target)document.getElementById(target.id)?.scrollIntoView({behavior:'smooth',block:'start'});else toast('请通过本篇目录定位对应章节。'); }
   });
-  if(savedScroll>0 && savedScroll<0.98) requestAnimationFrame(()=>window.scrollTo({top:savedScroll*Math.max(0,document.documentElement.scrollHeight-innerHeight),behavior:'instant'}));
 }
-function saveCurrentNote() { saveStageNotes(); if(currentArticle) { const field=document.querySelector('#article-note'); if(field && field.value!==record(currentArticle.id).note) updateRecord(currentArticle.id,{note:field.value}); } }
+function saveCurrentNote() { saveStageNotes(); saveQuestionNote(); if(currentArticle) { const field=document.querySelector('#article-note'); if(field && field.value!==record(currentArticle.id).note) updateRecord(currentArticle.id,{note:field.value}); } }
 function trackScroll() {
   if(!currentArticle)return;
   const ratio=Math.max(0,Math.min(1,window.scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)));
@@ -324,11 +367,11 @@ function renderProgress() {
     ${routeProgressMarkup(library, progress)}<div class="route-footer-links"><a href="#/practice">按掌握程度复练核心题</a><a href="#/workspace">查看阶段笔记与模拟记录</a></div>
     <div class="progress-summary"><div><strong>${done.length}</strong><span>篇阅读已完成</span></div><div><strong>${reading.length}</strong><span>篇学习中</span></div><div><strong>${notes.length}</strong><span>篇留下笔记</span></div></div>
     <div class="progress-tracks">${library.curriculum.map(t=>{const ids=t.stages.flatMap(s=>s.readings),count=ids.filter(id=>record(id).status==='done').length;return `<section><h2>${t.title}</h2><div class="progress-label"><span>扩展路线阅读</span><span>${count} / ${ids.length}</span></div><div class="progress-bar ${t.color}"><span style="width:${count/ids.length*100}%"></span></div></section>`;}).join('')}</div>
-    <h2 class="section-heading">最近学习</h2><div class="article-list">${history.length?history.slice(0,80).map(([id])=>articleRow(articleMap.get(id))).join(''):empty('从一篇阅读开始','从两周路线选择一个阶段，按题目需要查阅原文。','#/home','查看学习路线')}</div>`);
+    <h2 class="section-heading">最近学习</h2><div class="article-list">${history.length?history.slice(0,80).map(([id])=>articleRow(articleMap.get(id))).join(''):empty('从一篇阅读开始','先尝试一道题，按卡点查阅对应知识原文。','#/home','开始练题')}</div>`);
 }
 function renderSettings() {
   setMain(`<div class="page-heading"><div><h1>设置与备份</h1><p>让资料有出处，也让自己的学习记录有备份。</p></div></div>
-    <section class="settings-section"><div><h2>保存你的学习进度</h2><p>阅读状态、答题自评、阶段复盘、收藏、阅读位置和笔记保存在当前浏览器。换电脑或浏览器时，导出备份后再导入。</p><p>${isPreview?'本地预览使用独立记录。正式网站的备份会加密。':'备份文件使用当前学习口令加密；导入时会合并记录，并保留较新的修改。'}</p></div><div class="backup-actions"><button class="button primary" data-action="export">${icon('download')} 导出进度备份</button><button class="button secondary" data-action="import">${icon('upload')} 导入进度备份</button><input type="file" id="backup-input" accept=".json" hidden></div></section>
+    <section class="settings-section"><div><h2>保存你的学习进度</h2><p>阅读状态、答题草稿与自评、阶段复盘、收藏、阅读位置和笔记保存在当前浏览器。换电脑或浏览器时，导出备份后再导入。</p><p>${isPreview?'本地预览使用独立记录。正式网站的备份会加密。':'备份文件使用当前学习口令加密；导入时会合并记录，并保留较新的修改。'}</p></div><div class="backup-actions"><button class="button primary" data-action="export">${icon('download')} 导出进度备份</button><button class="button secondary" data-action="import">${icon('upload')} 导入进度备份</button><input type="file" id="backup-input" accept=".json" hidden></div></section>
     <section class="settings-section"><div><h2>资料来源</h2><p>站内正文保留原作者署名和许可。飞书资料为个人归档快照，图片识别与原始内容可能存在遗漏。</p></div><div class="source-table">${library.sources.map(s=>`<div><strong>${esc(s.name)}</strong><span>${s.count} 篇 · ${s.date}</span><p>${esc(s.author)}<br>${esc(s.license)}</p></div>`).join('')}</div></section>
     <section class="settings-section"><div><h2>扩展参考</h2><p>以下资料按原收录约定，只保留外部链接。</p></div>${library.externalReferences.map(ref=>`<a class="reference-link" href="${esc(ref.url)}" target="_blank" rel="noopener noreferrer">${esc(ref.title)} ${icon('external')}</a>`).join('')}</section>
     <section class="settings-section privacy-explanation"><div><h2>关于私密性</h2><p>网站入口与加密文件可公开访问；持有完整学习口令的人才能解密正文。口令不会保存在网站代码或浏览器存储中，刷新页面后需要重新解锁。</p><p>站内没有统计脚本或在线模型调用，搜索在浏览器内完成。外部原文链接只会在你主动点击时打开。</p></div><button class="button secondary" data-action="lock">${icon('lock')} 锁定学习空间</button></section>`);
@@ -358,6 +401,9 @@ async function onClick(event) {
   const {action,id}=control.dataset;
   if(action==='menu')document.body.classList.toggle('menu-open');
   if(action==='more'){visibleCount+=40;renderSearchResults();}
+  if(action==='more-questions'){visibleCount+=40;setMain(practiceMarkup(library,progress,articleMap,route,visibleCount));}
+  if(action==='show-knowledge'){const target=document.querySelector('#question-knowledge');target?.scrollIntoView({behavior:'instant',block:'start'});target?.focus({preventScroll:true});}
+  if(action==='retry-question'){document.querySelector('.full-reference')?.removeAttribute('open');const target=document.querySelector('#question-answer');target?.scrollIntoView({behavior:'instant',block:'center'});target?.focus({preventScroll:true});}
   if(action==='save'){
     updateRecord(id,{saved:!record(id).saved});toast(record(id).saved?'已加入收藏。':'已取消收藏。');
     if(route.page==='read'){control.classList.toggle('is-saved',record(id).saved);control.innerHTML=`${icon('bookmark')} ${record(id).saved?'已收藏':'收藏'}`;}

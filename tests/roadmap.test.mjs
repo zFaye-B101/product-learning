@@ -48,12 +48,16 @@ test('旧阅读进度兼容；答题自评、阶段笔记单独恢复，备份�
 test('首页、阶段和练习提供可达原文；薄弱题筛选与掌握状态一致', async () => {
   const dom = new JSDOM('<!doctype html><html><body></body></html>');
   globalThis.window = dom.window; globalThis.document = dom.window.document;
-  const { homeMarkup, moduleMarkup, practiceMarkup } = await import('../src/roadmap.js');
+  const { moduleMarkup, scheduleMarkup } = await import('../src/roadmap.js');
+  const { homeMarkup, practiceMarkup } = await import('../src/questions.js');
   const articles = fixtureArticles(), plan = buildTwoWeekRoute(articles), map = new Map(articles.map(a => [a.id, a]));
-  const library = { articles, roadmap: plan, interview: { lessons: 59, questions: 688, rubrics: 500 } }, progress = emptyProgress();
+  const library = { articles, roadmap: plan, knowledge: { concepts: [], links: {}, questions: plan.core }, interview: { lessons: 59, questions: 688, rubrics: 500 } }, progress = emptyProgress();
   const homepage = new JSDOM(homeMarkup(library, progress, map)).window.document;
-  assert.equal(homepage.querySelectorAll('.day-strip a').length, 14);
-  assert.equal(homepage.querySelectorAll('.agenda-row').length, 9);
+  assert(homepage.querySelector('a[href^="#/question/"]'), '首页必须直接进入题目，不能要求先进入顺序阶段');
+  assert.equal(homepage.querySelectorAll('.day-strip a').length, 0, '日期安排只作为辅助，不能继续作为首页主结构');
+  assert(homepage.querySelector('.home-question-list .ai a[href^="#/question/"]'), 'AI 题与通用题同时可进入');
+  assert(homepage.querySelector('a[href="#/knowledge?track=pm"]'));
+  assert.equal(new JSDOM(scheduleMarkup(library, progress, map)).window.document.querySelectorAll('.day-strip a').length,14);
   const stage = new JSDOM(moduleMarkup('users-needs', library, progress, map)).window.document;
   assert.equal(stage.querySelectorAll('[data-practice]').length, 5);
   assert(stage.querySelector('.route-source-list a[href^="#/read/"]'));
