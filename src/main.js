@@ -1,0 +1,329 @@
+import './style.css';
+import '@fontsource/dm-sans/400.css';
+import '@fontsource/dm-sans/500.css';
+import '@fontsource/dm-sans/600.css';
+import { gunzipSync } from 'fflate';
+import { deriveKey, encryptBytes, decryptBytes, fromBase64, toBase64 } from './crypto.js';
+import { emptyProgress, validateProgress, mergeProgress } from './progress.js';
+import { renderMarkdown, renderDiagrams, escapeHtml as esc } from './reader.js';
+
+const icons = {
+  book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
+  route: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v6a3 3 0 0 0 3 3h6a3 3 0 0 0 0-6h-3"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  ai: '<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
+  case: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  chart: '<path d="M4 3v18h17M9 17v-5m5 5V7m5 10v-8"/>',
+  settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  external: '<path d="M14 3h7v7m0-7L10 14M10 4H4v16h16v-6"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',
+  chevron: '<path d="m9 5 7 7-7 7"/>',
+  back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+};
+const icon = name => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.book}</svg>`;
+const categories = { pm: '通用产品', ai: 'AI 专项', practice: '项目与案例', interview: '面试与求职', tools: '工具与资源' };
+const app = document.querySelector('#app');
+let library, vault, vaultKey, progress = emptyProgress(), articleMap = new Map(), searchWorker;
+let route = {}, results = [], visibleCount = 40, searchId = 0, currentArticle, imageObserver;
+let saveQueue = Promise.resolve(), noteTimer, scrollTimer, isPreview = false, progressWritable = true;
+const assetUrls = new Map();
+const record = id => progress.records[id] || { status: 'new', saved: false, note: '', scroll: 0, updatedAt: 0 };
+const storageKey = () => isPreview ? 'pm-learning-preview-v1' : `pm-learning-${vault.id}`;
+const sourceName = id => library.sources.find(s => s.id === id)?.name || id;
+function toast(message) {
+  const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible');
+  clearTimeout(el.timer); el.timer = setTimeout(() => el.classList.remove('visible'), 3600);
+}
+async function fetchBytes(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`资料暂时无法读取（${response.status}），请刷新重试。`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+function unlockScreen(error = '') {
+  app.innerHTML = `<main class="unlock-layout" id="main-content">
+    <section class="unlock-intro"><a class="brand brand-large" href="#">${icon('book')}<span>产品学习手册</span></a>
+      <div class="unlock-copy"><h1>把每一次阅读，<br>接到真实的产品问题。</h1><p>通用产品基本功与 AI 应用专项，<br>在一个属于你的学习空间里，循序连接。</p></div>
+      <div class="unlock-paths"><span>${icon('target')} 通用产品</span><span>${icon('ai')} AI 应用</span><span>${icon('case')} 项目与面试</span></div>
+      <p class="unlock-footer">从理解用户开始，走到可验证的产品方案。</p></section>
+    <section class="unlock-form-wrap"><form id="unlock-form" class="unlock-form">
+      <div class="lock-symbol">${icon('lock')}</div><h2>打开你的学习空间</h2>
+      <p class="muted">输入学习口令，在当前浏览器解锁资料。</p>
+      <label for="password">学习口令</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" required spellcheck="false" placeholder="输入你的学习口令"><button type="button" id="show-password" class="text-button">显示</button></div>
+      <p id="unlock-error" class="form-error" role="alert">${esc(error)}</p>
+      <button class="button primary full" type="submit" id="unlock-button">解锁并开始学习 ${icon('arrow')}</button>
+      <p class="privacy-copy">正文、图片和搜索索引均已加密。<br>口令仅在浏览器内使用，不会上传。</p>
+    </form></section></main>`;
+  document.querySelector('#show-password').onclick = event => { const field = document.querySelector('#password'); field.type = field.type === 'password' ? 'text' : 'password'; event.currentTarget.textContent = field.type === 'password' ? '显示' : '隐藏'; };
+  document.querySelector('#unlock-form').onsubmit = async event => {
+    event.preventDefault(); const button = document.querySelector('#unlock-button'); button.disabled = true; button.textContent = '正在解锁资料…';
+    document.querySelector('#unlock-error').textContent = '';
+    const password = document.querySelector('#password').value;
+    try {
+      vaultKey = await deriveKey(password, vault.kdf.salt, vault.kdf.iterations);
+      const plain = await decryptBytes(vaultKey, await fetchBytes(`./data/${vault.file}`), 'library:v1');
+      library = JSON.parse(new TextDecoder().decode(gunzipSync(plain)));
+      await enterLibrary();
+    } catch (error) {
+      vaultKey = null;
+      document.querySelector('#unlock-error').textContent = error.name === 'OperationError' ? '口令不正确。请检查大小写，或复制完整口令后重试。' : `解锁未完成：${error.message}`;
+      button.disabled = false; button.innerHTML = `解锁并开始学习 ${icon('arrow')}`;
+    }
+  };
+}
+async function loadProgress() {
+  try {
+    const stored = localStorage.getItem(storageKey());
+    if (!stored) return;
+    const value = isPreview ? JSON.parse(stored) : JSON.parse(new TextDecoder().decode(await decryptBytes(vaultKey, fromBase64(stored), `progress:${vault.id}`)));
+    progress = validateProgress(value, new Set(articleMap.keys()));
+  } catch {
+    try { localStorage.setItem(`${storageKey()}-recovery-${Date.now()}`, localStorage.getItem(storageKey())); }
+    catch { progressWritable = false; }
+    toast('已有进度暂时无法读取，原记录已保留；可在设置中导入备份。');
+  }
+}
+function saveProgress() {
+  const snapshot = JSON.stringify(progress);
+  saveQueue = saveQueue.catch(() => {}).then(async () => {
+    try {
+      if (!progressWritable) throw new Error('请先导出当前进度。');
+      const value = isPreview ? snapshot : toBase64(await encryptBytes(vaultKey, new TextEncoder().encode(snapshot), `progress:${vault.id}`));
+      localStorage.setItem(storageKey(), value);
+    } catch { toast('浏览器未能保存进度，请到设置导出备份。'); }
+  });
+  return saveQueue;
+}
+function updateRecord(id, changes) {
+  progress.records[id] = { ...record(id), ...changes, updatedAt: Date.now() };
+  progress.updatedAt = Date.now(); saveProgress(); updateSidebarProgress();
+}
+async function enterLibrary() {
+  articleMap = new Map(library.articles.map(a => [a.id, a]));
+  await loadProgress();
+  searchWorker = new Worker(new URL('./search-worker.js', import.meta.url), { type: 'module' });
+  searchWorker.postMessage({ type: 'init', data: library.articles.map(({ markdown, sourcePath, origin, ...a }) => a) });
+  searchWorker.onmessage = ({ data }) => {
+    if (data.type === 'results' && data.id === searchId && route.page === 'library') {
+      results = data.results; renderSearchResults();
+    }
+  };
+  app.innerHTML = `<div class="app-shell"><button class="sidebar-shade" aria-label="关闭导航"></button><aside class="sidebar" aria-label="主导航">
+    <a class="brand" href="#/home">${icon('book')}<span>产品学习手册<small>你的产品成长笔记</small></span></a>
+    <nav class="primary-nav">
+      ${nav('home','route','学习路线')}${nav('library','grid','全部资料')}
+      <div class="nav-label">按学习方向</div>
+      ${nav('library?category=pm','target','通用产品')}${nav('library?category=ai','ai','AI 专项')}${nav('library?category=practice','case','项目与案例')}${nav('library?category=interview','book','面试与求职')}${nav('library?category=tools','settings','工具与资源')}
+      <div class="nav-label">我的空间</div>
+      ${nav('saved','bookmark','我的收藏')}${nav('progress','chart','学习进度')}${nav('settings','settings','设置与备份')}
+    </nav><div class="sidebar-bottom"><div id="sidebar-progress"></div><button class="lock-button" data-action="lock">${icon('lock')} ${isPreview ? '查看解锁入口' : '锁定学习空间'}</button></div>
+  </aside><div class="workspace"><header class="topbar"><button class="icon-button mobile-menu" aria-label="打开导航" data-action="menu">${icon('menu')}</button>
+    <form id="global-search" class="global-search" role="search"><label class="sr-only" for="global-query">搜索全部资料</label>${icon('search')}<input id="global-query" type="search" placeholder="搜索问题、概念或关键词" autocomplete="off"><kbd>⌘ K</kbd></form>
+    <span class="privacy-status">${icon('lock')} ${isPreview ? '本地预览' : '私人学习空间'}</span></header><main id="main-content" tabindex="-1"></main><footer class="workspace-footer"><span>阅读、思考，再动手验证。</span><a href="#/settings">资料来源与备份</a></footer></div></div>`;
+  document.querySelector('#global-search').onsubmit = event => { event.preventDefault(); const q = document.querySelector('#global-query').value.trim(); location.hash = `/library?q=${encodeURIComponent(q)}`; };
+  app.addEventListener('click', onClick);
+  document.querySelector('.sidebar-shade').onclick = () => document.body.classList.remove('menu-open');
+  window.addEventListener('hashchange', navigate);
+  document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); document.querySelector('#global-query')?.focus(); } if (event.key === 'Escape') document.body.classList.remove('menu-open'); });
+  window.addEventListener('scroll', trackScroll, { passive: true });
+  updateSidebarProgress(); navigate();
+}
+function nav(url, glyph, title) { return `<a class="nav-link" href="#/${url}" data-nav="${url}">${icon(glyph)}<span>${title}</span></a>`; }
+function updateSidebarProgress() {
+  const target = document.querySelector('#sidebar-progress'); if (!target) return;
+  const ids = new Set(library.curriculum.flatMap(t => t.stages.flatMap(s => s.readings))), done = [...ids].filter(id => record(id).status === 'done').length;
+  target.innerHTML = `<div class="progress-label"><span>路线学习进度</span><span>${done} / ${ids.size}</span></div><div class="progress-bar"><span style="width:${done/ids.size*100}%"></span></div>`;
+}
+function parseRoute() {
+  const [url, query] = (location.hash.slice(1) || '/home').split('?');
+  const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
+  return { page: parts[0] || 'home', id: parts[1], category: params.get('category') || '', source: params.get('source') || '', q: params.get('q') || '', status: params.get('status') || '' };
+}
+function navigate() {
+  if (!library) return;
+  clearTimeout(noteTimer); saveCurrentNote(); currentArticle = null; imageObserver?.disconnect();
+  route = parseRoute(); visibleCount = 40; document.body.classList.remove('menu-open');
+  for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === (route.page === 'library' && route.category ? `library?category=${route.category}` : route.page));
+  document.querySelector('#global-query').value = route.q || '';
+  const main = document.querySelector('#main-content'); main.className = route.page === 'read' ? 'reading-main' : '';
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (route.page === 'home') renderHome();
+  else if (route.page === 'library') renderLibrary();
+  else if (route.page === 'read') renderArticle(route.id);
+  else if (route.page === 'saved') renderSaved();
+  else if (route.page === 'progress') renderProgress();
+  else if (route.page === 'settings') renderSettings();
+  else main.innerHTML = empty('页面没有找到', '可以从学习路线重新开始。', '#/home', '回到学习路线');
+  document.title = route.page === 'read' ? `${articleMap.get(route.id)?.title || '阅读'} · 产品学习手册` : '产品学习手册';
+}
+const setMain = html => { document.querySelector('#main-content').innerHTML = html; };
+const empty = (title, body, href, label) => `<div class="empty-state">${icon('book')}<h2>${esc(title)}</h2><p>${esc(body)}</p>${href ? `<a class="button secondary" href="${href}">${esc(label)}</a>` : ''}</div>`;
+function renderHome() {
+  const last = articleMap.get(progress.lastArticle);
+  setMain(`<div class="page-heading"><div><h1>把知识连成一条学习路线</h1><p>通用产品与 AI 专项并行，用真实任务检验每一步。</p></div><a href="#/library" class="button secondary">浏览全部资料 ${icon('arrow')}</a></div>
+    ${last ? `<a href="#/read/${last.id}" class="continue-reading"><span class="continue-symbol">${icon('book')}</span><span><small>继续上次阅读</small><strong>${esc(last.title)}</strong></span><span class="continue-meta">${Math.round(record(last.id).scroll*100)}% ${icon('arrow')}</span></a>` : `<div class="start-note">${icon('route')}<p><strong>先选一个熟悉的产品或场景。</strong> 一边阅读，一边积累需求分析、原型、评测和复盘。</p></div>`}
+    <div class="track-grid">${library.curriculum.map(track => {
+      const ids = track.stages.flatMap(s=>s.readings), count = ids.filter(id=>record(id).status === 'done').length;
+      return `<section class="learning-track ${track.color}"><div class="track-heading"><div class="track-symbol">${icon(track.id === 'pm' ? 'target' : 'ai')}</div><div><h2>${track.title}</h2><p>${track.subtitle}</p></div></div><div class="track-progress"><span>${count} / ${ids.length} 篇已完成</span><div class="progress-bar"><span style="width:${count/ids.length*100}%"></span></div></div>
+      <ol class="stage-list">${track.stages.map((stage,index) => {
+        const done = stage.readings.filter(id=>record(id).status==='done').length, complete = done === stage.readings.length;
+        const next = stage.readings.find(id=>record(id).status!=='done') || stage.readings[0];
+        return `<li class="stage ${complete ? 'complete' : ''}"><div class="stage-number">${complete ? icon('check') : index+1}</div><details ${index===0 ? 'open' : ''}><summary><span><strong>${esc(stage.title)}</strong><small>${done} / ${stage.readings.length} 篇</small></span>${icon('chevron')}</summary><p class="stage-question">${esc(stage.question)}</p><ul class="stage-readings">${stage.readings.map(id=>`<li><a href="#/read/${id}">${record(id).status==='done' ? icon('check') : icon('book')}<span>${esc(articleMap.get(id).title)}</span></a></li>`).join('')}</ul><div class="stage-output"><span>动手产出</span><p>${esc(stage.output)}</p></div><a class="stage-start" href="#/read/${next}">${done ? '继续这个阶段' : '开始这个阶段'} ${icon('arrow')}</a></details></li>`;
+      }).join('')}</ol></section>`;
+    }).join('')}</div>
+    <section class="source-strip"><div><h2>资料就在手边</h2><p>不同来源统一检索，原始出处随时可查。</p></div><div class="source-links">${library.sources.map(s=>`<a href="#/library?source=${s.id}"><span>${esc(s.name)}</span><strong>${s.count}</strong></a>`).join('')}</div></section>`);
+}
+function renderLibrary() {
+  const title = route.q ? `搜索「${esc(route.q)}」` : route.category ? categories[route.category] : '全部学习资料';
+  setMain(`<div class="page-heading"><div><h1>${title}</h1><p>${route.q ? '搜索覆盖标题与正文，支持多个关键词组合。' : '按当前任务查阅，也可以从学习路线循序进入。'}</p></div><span class="count-badge">${library.articles.length} 篇资料</span></div>
+    <div class="library-filters"><div class="filter-tabs" role="group" aria-label="资料分类"><button class="filter-tab ${!route.category?'selected':''}" data-category="">全部</button>${Object.entries(categories).map(([id,name])=>`<button class="filter-tab ${route.category===id?'selected':''}" data-category="${id}">${name}</button>`).join('')}</div><div class="select-filters"><label>来源<select id="source-filter"><option value="">全部来源</option>${library.sources.map(s=>`<option value="${s.id}" ${route.source===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label><label>状态<select id="status-filter"><option value="">全部状态</option><option value="new" ${route.status==='new'?'selected':''}>未开始</option><option value="reading" ${route.status==='reading'?'selected':''}>学习中</option><option value="done" ${route.status==='done'?'selected':''}>已完成</option></select></label></div></div>
+    <div class="results-heading" id="results-heading" role="status">正在查找资料…</div><div id="search-results" class="article-list"><div class="loading-row">正在检索正文…</div></div><div id="load-more"></div>`);
+  document.querySelector('#source-filter').onchange = e=>changeFilter('source',e.target.value);
+  document.querySelector('#status-filter').onchange = e=>changeFilter('status',e.target.value);
+  searchWorker.postMessage({ type: 'search', id: ++searchId, query: route.q, filters: { category: route.category, source: route.source } });
+}
+function changeFilter(key,value) {
+  const params = new URLSearchParams();
+  for (const name of ['q','category','source','status']) if ((name===key ? value : route[name])) params.set(name,name===key?value:route[name]);
+  location.hash = `/library?${params}`;
+}
+function highlight(text,query) {
+  const terms = query.trim().split(/\s+/).filter(Boolean).map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  if (!terms.length) return esc(text);
+  const regex = new RegExp(`(${terms.join('|')})`,'gi');
+  return String(text).split(regex).map((part,i)=>i%2?`<mark>${esc(part)}</mark>`:esc(part)).join('');
+}
+function articleRow(a, snippet = a.summary, query = '') {
+  const r = record(a.id);
+  return `<article class="article-row"><div class="article-kind ${a.track}">${icon(a.category==='interview'?'case':a.track==='pm'?'target':'ai')}</div><a class="article-row-content" href="#/read/${a.id}"><div class="article-row-top"><span class="topic">${esc(a.topic)}</span>${a.isIndex?'<span class="index-label">目录</span>':''}<span class="read-status ${r.status}">${r.status==='done'?'已完成':r.status==='reading'?'学习中':''}</span></div><h2>${highlight(a.title,query)}</h2><p>${highlight(snippet,query)}</p><div class="article-meta"><span>${esc(sourceName(a.source))}</span><span>约 ${a.minutes} 分钟</span></div></a><button class="icon-button save-article ${r.saved?'is-saved':''}" data-action="save" data-id="${a.id}" aria-label="${r.saved?'取消收藏':'收藏'}：${esc(a.title)}" aria-pressed="${r.saved}">${icon('bookmark')}</button></article>`;
+}
+function renderSearchResults() {
+  const filtered = results.filter(r=>!route.status || record(r.id).status===route.status);
+  document.querySelector('#results-heading').textContent = `找到 ${filtered.length} 篇资料${route.source ? ` · ${sourceName(route.source)}` : ''}`;
+  document.querySelector('#search-results').innerHTML = filtered.length ? filtered.slice(0,visibleCount).map(r=>articleRow(articleMap.get(r.id),r.snippet,route.q)).join('') : empty('没有找到对应资料','试试更短的关键词，或取消来源与学习状态筛选。');
+  document.querySelector('#load-more').innerHTML = filtered.length>visibleCount ? `<button class="button secondary load-more" data-action="more">再显示 ${Math.min(40,filtered.length-visibleCount)} 篇</button>` : '';
+}
+async function assetUrl(id) {
+  if (import.meta.env.DEV && isPreview) return `/__local_asset/${id}`;
+  if (assetUrls.has(id)) return assetUrls.get(id);
+  if (!library.assets[id]) throw new Error('未找到这张配图。');
+  const bytes = await decryptBytes(vaultKey,await fetchBytes(`./data/assets/${id}.bin`),`asset:${id}`);
+  const url = URL.createObjectURL(new Blob([bytes],{type:library.assets[id].mime})); assetUrls.set(id,url); return url;
+}
+function renderArticle(id) {
+  const a = articleMap.get(id);
+  if (!a) return setMain(empty('这篇资料暂时不在资料库中','资料更新后旧链接可能失效，请重新搜索标题。','#/library','查找资料'));
+  currentArticle = a;
+  const previous = record(id), savedScroll = previous.scroll;
+  progress.lastArticle = id; updateRecord(id,{status:previous.status==='done'?'done':'reading'});
+  const {html,toc,diagrams} = renderMarkdown(a.markdown), source = library.sources.find(s=>s.id===a.source);
+  setMain(`<div class="reader-top"><a href="#/library${a.category?`?category=${a.category}`:''}" class="back-link">${icon('back')} ${categories[a.category] || '资料库'}</a><div class="reader-buttons"><button class="button secondary ${previous.saved?'is-saved':''}" data-action="save" data-id="${id}">${icon('bookmark')} ${previous.saved?'已收藏':'收藏'}</button><button class="button ${previous.status==='done'?'secondary':'primary'}" id="complete-button" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'已完成 · 重新学习':'标记为已完成'}</button></div></div>
+    <div class="reader-layout"><article class="reader-article"><header class="article-header"><div class="article-topic"><span class="topic-label ${a.track}">${categories[a.category]}</span><span>${esc(a.topic)}</span></div><h1 tabindex="-1">${esc(a.title)}</h1><div class="article-meta"><span>${esc(source.name)}</span><span>${icon('clock')} 约 ${a.minutes} 分钟</span><span>快照 ${source.date}</span></div></header>
+      <div class="article-content">${html}</div>
+      <section class="reading-notes"><h2>把这次阅读留下来</h2><p>写下一个判断、一个疑问，或你准备尝试的动作。</p><label class="sr-only" for="article-note">本篇学习笔记</label><textarea id="article-note" rows="5" maxlength="30000" placeholder="例如：我会如何把这个方法用到自己的项目里？">${esc(previous.note)}</textarea><div class="notes-footer"><span id="note-status">笔记随学习进度保存在当前浏览器</span><button class="button primary" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'重新学习':'完成这篇阅读'}</button></div></section>
+      <section class="source-note"><h2>资料来源</h2><p>${esc(source.author)} · ${esc(source.license)}</p><p>此处按归档快照呈现。产品能力、价格与招聘信息请结合原始来源核对。</p>${a.origin?`<a href="${esc(a.origin)}" target="_blank" rel="noopener noreferrer">打开原始出处 ${icon('external')}</a>`:''}</section></article>
+      <aside class="reader-toc" aria-label="文章目录"><h2>本篇目录</h2><div class="toc-links">${toc.filter(t=>t.level<=3).slice(0,80).map(t=>`<a href="#${t.id}" data-scroll="${t.id}" class="toc-level-${t.level}">${esc(t.title)}</a>`).join('') || '<p class="muted">这是一篇短文。</p>'}</div><div class="reading-position"><span>阅读位置</span><strong id="reading-percent">${Math.round(savedScroll*100)}%</strong><div class="progress-bar"><span id="reading-position-bar" style="width:${savedScroll*100}%"></span></div></div></aside></div>`);
+  document.querySelector('#article-note').addEventListener('input',()=>{ document.querySelector('#note-status').textContent='正在保存…'; clearTimeout(noteTimer); noteTimer=setTimeout(()=>{saveCurrentNote();document.querySelector('#note-status').textContent='笔记已保存到当前浏览器';},450); });
+  imageObserver = new IntersectionObserver(entries=>{ for(const entry of entries) if(entry.isIntersecting) { const img=entry.target; imageObserver.unobserve(img); assetUrl(img.dataset.asset).then(url=>{if(img.isConnected)img.src=url;}).catch(()=>{img.alt='配图加载失败，请刷新后重试';}); } },{rootMargin:'500px'});
+  document.querySelectorAll('img[data-asset]').forEach(img=>imageObserver.observe(img));
+  renderDiagrams(document.querySelector('.article-content'), diagrams).catch(()=>toast('流程图加载失败，原文代码仍可阅读。'));
+  document.querySelector('.article-content').addEventListener('click',event=>{
+    const image = event.target.closest('img[data-asset]');
+    if (image?.src) { window.open(image.src, '_blank', 'noopener'); return; }
+    const anchor=event.target.closest('a'); if(!anchor)return;
+    if(anchor.dataset.downloadAsset) { event.preventDefault();assetUrl(anchor.dataset.downloadAsset).then(url=>window.open(url,'_blank','noopener')).catch(e=>toast(e.message)); }
+    else if(anchor.hash && !anchor.hash.startsWith('#/')) { event.preventDefault(); const label=anchor.textContent.trim();const target=toc.find(t=>t.title===label||t.id===anchor.hash.slice(1));if(target)document.getElementById(target.id)?.scrollIntoView({behavior:'smooth',block:'start'});else toast('请通过本篇目录定位对应章节。'); }
+  });
+  if(savedScroll>0 && savedScroll<0.98) requestAnimationFrame(()=>window.scrollTo({top:savedScroll*Math.max(0,document.documentElement.scrollHeight-innerHeight),behavior:'instant'}));
+}
+function saveCurrentNote() { if(currentArticle) { const field=document.querySelector('#article-note'); if(field && field.value!==record(currentArticle.id).note) updateRecord(currentArticle.id,{note:field.value}); } }
+function trackScroll() {
+  if(!currentArticle)return;
+  const ratio=Math.max(0,Math.min(1,window.scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)));
+  const percent=document.querySelector('#reading-percent');if(percent)percent.textContent=`${Math.round(ratio*100)}%`;
+  const bar=document.querySelector('#reading-position-bar');if(bar)bar.style.width=`${ratio*100}%`;
+  clearTimeout(scrollTimer);const id=currentArticle.id;scrollTimer=setTimeout(()=>updateRecord(id,{scroll:ratio}),350);
+}
+function renderSaved() {
+  const list=library.articles.filter(a=>record(a.id).saved).sort((a,b)=>record(b.id).updatedAt-record(a.id).updatedAt);
+  setMain(`<div class="page-heading"><div><h1>我的收藏</h1><p>把值得再读的内容，留在一个容易找到的地方。</p></div><span class="count-badge">${list.length} 篇</span></div><div class="article-list">${list.length?list.map(a=>articleRow(a)).join(''):empty('收藏你的第一篇资料','阅读时点击收藏，就能在这里找到它。','#/library','去浏览资料')}</div>`);
+}
+function renderProgress() {
+  const all=Object.entries(progress.records).filter(([id])=>articleMap.has(id));
+  const done=all.filter(([,r])=>r.status==='done'),reading=all.filter(([,r])=>r.status==='reading'),notes=all.filter(([,r])=>r.note.trim());
+  const history=all.filter(([,r])=>r.status!=='new').sort((a,b)=>b[1].updatedAt-a[1].updatedAt);
+  setMain(`<div class="page-heading"><div><h1>学习进度</h1><p>完成状态由你确认。读过的资料、写下的想法，都保留在这里。</p></div><a href="#/settings" class="button secondary">${icon('download')} 备份进度</a></div>
+    <div class="progress-summary"><div><strong>${done.length}</strong><span>篇已完成</span></div><div><strong>${reading.length}</strong><span>篇学习中</span></div><div><strong>${notes.length}</strong><span>篇留下笔记</span></div></div>
+    <div class="progress-tracks">${library.curriculum.map(t=>{const ids=t.stages.flatMap(s=>s.readings),count=ids.filter(id=>record(id).status==='done').length;return `<section><h2>${t.title}</h2><div class="progress-label"><span>路线核心阅读</span><span>${count} / ${ids.length}</span></div><div class="progress-bar ${t.color}"><span style="width:${count/ids.length*100}%"></span></div></section>`;}).join('')}</div>
+    <h2 class="section-heading">最近学习</h2><div class="article-list">${history.length?history.slice(0,80).map(([id])=>articleRow(articleMap.get(id))).join(''):empty('从一篇阅读开始','两条学习路线都已准备好，按当前需要选择一个阶段。','#/home','查看学习路线')}</div>`);
+}
+function renderSettings() {
+  setMain(`<div class="page-heading"><div><h1>设置与备份</h1><p>让资料有出处，也让自己的学习记录有备份。</p></div></div>
+    <section class="settings-section"><div><h2>保存你的学习进度</h2><p>完成状态、收藏、阅读位置和笔记保存在当前浏览器。换电脑或浏览器时，导出备份后再导入。</p><p>${isPreview?'本地预览使用独立记录。正式网站的备份会加密。':'备份文件使用当前学习口令加密；导入时会合并记录，并保留较新的修改。'}</p></div><div class="backup-actions"><button class="button primary" data-action="export">${icon('download')} 导出进度备份</button><button class="button secondary" data-action="import">${icon('upload')} 导入进度备份</button><input type="file" id="backup-input" accept=".json" hidden></div></section>
+    <section class="settings-section"><div><h2>资料来源</h2><p>站内正文保留原作者署名和许可。飞书资料为个人归档快照，图片识别与原始内容可能存在遗漏。</p></div><div class="source-table">${library.sources.map(s=>`<div><strong>${esc(s.name)}</strong><span>${s.count} 篇 · ${s.date}</span><p>${esc(s.author)}<br>${esc(s.license)}</p></div>`).join('')}</div></section>
+    <section class="settings-section"><div><h2>扩展参考</h2><p>以下资料按原收录约定，只保留外部链接。</p></div>${library.externalReferences.map(ref=>`<a class="reference-link" href="${esc(ref.url)}" target="_blank" rel="noopener noreferrer">${esc(ref.title)} ${icon('external')}</a>`).join('')}</section>
+    <section class="settings-section privacy-explanation"><div><h2>关于私密性</h2><p>网站入口与加密文件可公开访问；持有完整学习口令的人才能解密正文。口令不会保存在网站代码或浏览器存储中，刷新页面后需要重新解锁。</p><p>站内没有统计脚本或在线模型调用，搜索在浏览器内完成。外部原文链接只会在你主动点击时打开。</p></div><button class="button secondary" data-action="lock">${icon('lock')} 锁定学习空间</button></section>`);
+  document.querySelector('#backup-input').onchange=importBackup;
+}
+async function exportBackup() {
+  saveCurrentNote();await saveQueue;
+  const backup=isPreview?{format:'pm-learning-preview',progress}:{format:'pm-learning-backup',version:1,vaultId:vault.id,data:toBase64(await encryptBytes(vaultKey,new TextEncoder().encode(JSON.stringify(progress)),`backup:${vault.id}`))};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'})),a=document.createElement('a');
+  a.href=url;a.download=`产品学习进度-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('进度备份已导出。');
+}
+async function importBackup(event) {
+  const file=event.target.files[0];if(!file)return;
+  try {
+    if(file.size>10*1024**2)throw new Error('备份文件过大，请选择学习进度 JSON 文件。');
+    const backup=JSON.parse(await file.text());let value;
+    if(isPreview&&backup.format==='pm-learning-preview')value=backup.progress;
+    else {if(isPreview||backup.format!=='pm-learning-backup'||backup.vaultId!==vault.id)throw new Error('这份备份不属于当前学习空间。');value=JSON.parse(new TextDecoder().decode(await decryptBytes(vaultKey,fromBase64(backup.data),`backup:${vault.id}`)));}
+    progress=mergeProgress(progress,validateProgress(value,new Set(articleMap.keys())));await saveProgress();updateSidebarProgress();toast('进度已合并，较新的记录已保留。');
+  } catch(error) {toast(`导入失败：${error.name==='OperationError'?'口令不匹配或文件已损坏。':error.message}`);}
+  event.target.value='';
+}
+async function onClick(event) {
+  const filter=event.target.closest('[data-category]');if(filter)return changeFilter('category',filter.dataset.category);
+  const toc=event.target.closest('[data-scroll]');if(toc){event.preventDefault();document.getElementById(toc.dataset.scroll)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});return;}
+  const control=event.target.closest('[data-action]');if(!control)return;
+  const {action,id}=control.dataset;
+  if(action==='menu')document.body.classList.toggle('menu-open');
+  if(action==='more'){visibleCount+=40;renderSearchResults();}
+  if(action==='save'){
+    updateRecord(id,{saved:!record(id).saved});toast(record(id).saved?'已加入收藏。':'已取消收藏。');
+    if(route.page==='read'){control.classList.toggle('is-saved',record(id).saved);control.innerHTML=`${icon('bookmark')} ${record(id).saved?'已收藏':'收藏'}`;}
+    else if(route.page==='saved')renderSaved();else if(route.page==='library')renderSearchResults();else if(route.page==='progress')renderProgress();
+  }
+  if(action==='complete'){
+    saveCurrentNote();const done=record(id).status!=='done';updateRecord(id,{status:done?'done':'reading'});
+    for(const button of document.querySelectorAll('[data-action="complete"]')) {button.innerHTML=`${icon('check')} ${done?'已完成 · 重新学习':'标记为已完成'}`;button.classList.toggle('primary',!done);button.classList.toggle('secondary',done);}
+    toast(done?'这篇阅读已完成，学习进度已更新。':'已改为学习中。');
+  }
+  if(action==='export')await exportBackup();
+  if(action==='import')document.querySelector('#backup-input').click();
+  if(action==='lock'){
+    saveCurrentNote();await saveQueue;
+    if(isPreview){location.href='./?locked=1';return;}
+    searchWorker?.terminate();for(const url of assetUrls.values())URL.revokeObjectURL(url);assetUrls.clear();vaultKey=null;library=null;progress=emptyProgress();location.replace('./');
+  }
+}
+async function boot() {
+  try {
+    if(import.meta.env.DEV&&!new URLSearchParams(location.search).has('locked')){
+      const response=await fetch('/__local_library');if(!response.ok)throw new Error('请先运行 npm run prepare:content 导入 shared 资料。');library=await response.json();isPreview=true;await enterLibrary();return;
+    }
+    const response=await fetch('./data/vault.json',{cache:'no-store'});if(!response.ok)throw new Error('资料包尚未就绪，请稍后刷新。');vault=await response.json();
+    if(vault.version!==1||vault.kdf.iterations<600000||vault.kdf.iterations>2000000)throw new Error('资料包版本不兼容，请更新页面。');
+    unlockScreen();
+  }catch(error){app.innerHTML=`<main class="startup-error" id="main-content"><h1>学习空间暂时未能打开</h1><p>${esc(error.message)}</p><button class="button primary">重新加载</button></main>`;document.querySelector('.startup-error button').onclick=()=>location.reload();}
+}
+boot();
