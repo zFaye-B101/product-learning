@@ -19,17 +19,17 @@ export function normalizeMarkdown(source) {
   }
   return out.join('\n');
 }
-export function renderMarkdown(source) {
+export function renderMarkdown(source, { headingPrefix = 'section', diagramOffset = 0 } = {}) {
   const md = new MarkdownIt({ html: true, linkify: true, breaks: false }).use(texmath, { engine: katex, delimiters: 'dollars', katexOptions: { throwOnError: false, strict: false, trust: false, output: 'mathml' } });
   const toc = [], diagrams = [];
   const defaultFence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, idx, opts, env, render) => {
     if (tokens[idx].info.trim() !== 'mermaid') return defaultFence(tokens, idx, opts, env, render);
-    const id = diagrams.push(tokens[idx].content) - 1;
+    const id = diagrams.push(tokens[idx].content) - 1 + diagramOffset;
     return `<figure class="diagram" data-diagram="${id}"><div class="diagram-canvas" aria-label="流程图">正在绘制流程图…</div><details><summary>查看图表源代码</summary><pre><code>${escapeHtml(tokens[idx].content)}</code></pre></details></figure>`;
   };
   md.renderer.rules.heading_open = (tokens, idx, opts, env, render) => {
-    const title = tokens[idx+1]?.content || '', id = `section-${toc.length}`;
+    const title = tokens[idx+1]?.content || '', id = `${headingPrefix}-${toc.length}`;
     toc.push({ title, id, level: Number(tokens[idx].tag.slice(1)) });
     tokens[idx].attrSet('id', id);
     return render.renderToken(tokens, idx, opts);

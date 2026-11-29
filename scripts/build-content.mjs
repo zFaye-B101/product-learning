@@ -10,6 +10,7 @@ import { buildQuestionKnowledge, contentType } from './question-knowledge.mjs';
 import { feishuQuestionMetadata, practiceTrack } from '../src/content-policy.js';
 import { buildPrimaryPriorities } from './primary-priorities.mjs';
 import { bilingualArticles } from './bilingual-content.mjs';
+import { buildOriginalDocuments } from './original-documents.mjs';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -229,8 +230,9 @@ for (const track of curriculum) for (const stage of track.stages) {
   });
 }
 const roadmap = buildTwoWeekRoute(articles);
+const originals = await buildOriginalDocuments({ articles, shared, addAsset, exists, idFor: stableId });
 const library = {
-  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview, roadmap, priorities:buildPrimaryPriorities(articles), knowledge: buildQuestionKnowledge(articles, roadmap.core),
+  version: 1, builtAt: new Date().toISOString(), articles, originals, curriculum, interview: importedInterview.interview, roadmap, priorities:buildPrimaryPriorities(articles), knowledge: buildQuestionKnowledge(articles, roadmap.core),
   sources: sources.map(({ dir, ...s }) => ({ ...s, count: articles.filter(a => a.source === s.id).length })),
   assets: Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, { mime: asset.mime, size: asset.size }])),
   externalReferences: [{ title: 'get259/AIPM', url: 'https://github.com/get259/AIPM', description: '按原收录约定，仅保留链接。' }],

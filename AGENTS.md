@@ -17,3 +17,4 @@
 | AI 首页与默认题库使用飞书主练材料，知识优先回查知识星球 | `tests/primary-materials.test.mjs` + 发布审计 |
 | 图表文字可见、原代码不改写 | Mermaid 兼容测试 + 七环节图浏览器验收 |
 | P0 默认筛选、分档与原文完整性；中英逐条对应 | `tests/priorities-bilingual.test.mjs` + 发布审计 + 浏览器验收 |
+| 原始资料可整份连续阅读与逐字核对；章节按来源顺序、题目能返回所属原文 | `tests/originals.test.mjs` + 发布审计 + 浏览器验收 |

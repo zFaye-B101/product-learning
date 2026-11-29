@@ -1,6 +1,7 @@
 import './style.css';
 import './roadmap.css';
 import './questions.css';
+import './originals.css';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
@@ -11,6 +12,7 @@ import { renderMarkdown, renderDiagrams, escapeHtml as esc } from './reader.js';
 import { scheduleMarkup, moduleMarkup, workspaceMarkup, routeProgressMarkup } from './roadmap.js';
 import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeContextMarkup, materialsMarkup, typeLabels } from './questions.js';
 import { priorityIds } from './priorities.js';
+import { originalsMarkup, originalPageMarkup, originalHref, originalFileIndex } from './originals.js';
 
 const icons = {
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
@@ -39,7 +41,7 @@ const icon = name => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none
 const categories = { pm: '通用产品', ai: 'AI 专项', practice: '项目与案例', interview: '面试与求职', tools: '工具与资源' };
 const app = document.querySelector('#app');
 let library, vault, vaultKey, progress = emptyProgress(), articleMap = new Map(), searchWorker;
-let route = {}, results = [], visibleCount = 40, searchId = 0, currentArticle, imageObserver;
+let route = {}, results = [], visibleCount = 40, searchId = 0, currentArticle, imageObserver, diagramObserver;
 let saveQueue = Promise.resolve(), noteTimer, stageNoteTimer, questionNoteTimer, scrollTimer, isPreview = false, progressWritable = true;
 const assetUrls = new Map();
 const record = id => progress.records[id] || { status: 'new', saved: false, note: '', scroll: 0, updatedAt: 0 };
@@ -140,7 +142,7 @@ async function enterLibrary() {
   app.innerHTML = `<div class="app-shell"><button class="sidebar-shade" aria-label="关闭导航"></button><aside class="sidebar" aria-label="主导航">
     <a class="brand" href="#/home">${icon('book')}<span>产品学习手册<small>你的产品成长笔记</small></span></a>
     <nav class="primary-nav">
-      ${nav('home','target','开始练题')}${nav('practice','case','题目训练')}${nav('materials','book','AI 主教材')}${nav('knowledge','grid','知识关联')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
+      ${nav('home','target','开始练题')}${nav('practice','case','题目训练')}${nav('materials','book','AI 主教材')}${nav('originals','book','原始资料')}${nav('knowledge','grid','知识关联')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
       <div class="nav-label">我的空间</div>
       ${nav('schedule','route','两周时间安排')}${nav('saved','bookmark','我的收藏')}${nav('progress','chart','学习进度')}${nav('settings','settings','设置与备份')}
     </nav><div class="sidebar-bottom"><div id="sidebar-progress"></div><button class="lock-button" data-action="lock">${icon('lock')} ${isPreview ? '查看解锁入口' : '锁定学习空间'}</button></div>
@@ -153,9 +155,16 @@ async function enterLibrary() {
     if(route.page==='materials') params.set('source','feishu-knowledge');
     else if(route.page==='library') { for(const key of ['source','type','category']) if(route[key]) params.set(key,route[key]); }
     if(route.page==='knowledge') params.set('type','knowledge');
-    location.hash=`/library?${params}`;
+    if (route.page === 'originals') { if (route.source) params.set('source', route.source); location.hash=`/originals?${params}`; }
+    else location.hash=`/library?${params}`;
   };
   app.addEventListener('submit', event => {
+    if (event.target.matches('[data-original-search]')) {
+      event.preventDefault(); const params = new URLSearchParams();
+      const q = document.querySelector('#original-query').value.trim(), source = document.querySelector('#original-source').value;
+      if (q) params.set('q',q); if (source) params.set('source',source);
+      location.hash = `/originals?${params}`; return;
+    }
     if (!event.target.matches('[data-question-search]')) return;
     event.preventDefault(); const params = new URLSearchParams();
     for (const key of ['scope','track','status','concept','group','priority']) if (route[key]) params.set(key,route[key]);
@@ -199,19 +208,21 @@ function updateSidebarProgress() {
 function parseRoute() {
   const [url, query] = (location.hash.slice(1) || '/home').split('?');
   const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
-  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group','priority'].map(key=>[key,params.get(key)||''])) };
+  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group','priority','at','mode','file'].map(key=>[key,params.get(key)||''])) };
 }
 function navigate() {
   if (!library) return;
-  clearTimeout(noteTimer); saveCurrentNote(); currentArticle = null; imageObserver?.disconnect();
+  clearTimeout(noteTimer); saveCurrentNote(); currentArticle = null; imageObserver?.disconnect(); diagramObserver?.disconnect();
   route = parseRoute(); visibleCount = 40; document.body.classList.remove('menu-open');
-  for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === (['plan','curriculum'].includes(route.page) ? 'schedule' : route.page === 'question' ? 'practice' : route.page));
+  for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === (['plan','curriculum'].includes(route.page) ? 'schedule' : route.page === 'question' ? 'practice' : route.page === 'original' ? 'originals' : route.page));
   document.querySelector('#global-query').value = route.q || '';
   const main = document.querySelector('#main-content'); main.className = route.page === 'read' ? `reading-main ${route.from ? 'with-question' : ''}` : route.page === 'question' ? 'question-main' : '';
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (route.page === 'home') setMain(homeMarkup(library, progress, articleMap));
   else if (route.page === 'schedule') setMain(scheduleMarkup(library, progress, articleMap));
   else if (route.page === 'materials') setMain(materialsMarkup(library, articleMap));
+  else if (route.page === 'originals') setMain(originalsMarkup(library, route, visibleCount));
+  else if (route.page === 'original') renderOriginal(route.id).catch(error => toast(`原始文件读取失败：${error.message}`));
   else if (route.page === 'knowledge') setMain(knowledgeMarkup(library, articleMap, route));
   else if (route.page === 'question') renderQuestion(route.id);
   else if (route.page === 'plan') setMain(moduleMarkup(route.id, library, progress, articleMap));
@@ -224,7 +235,7 @@ function navigate() {
   else if (route.page === 'progress') renderProgress();
   else if (route.page === 'settings') renderSettings();
   else main.innerHTML = empty('页面没有找到', '可以从学习路线重新开始。', '#/home', '回到学习路线');
-  document.title = ['read','question'].includes(route.page) ? `${articleMap.get(route.id)?.title || '阅读'} · 产品学习手册` : '产品学习手册';
+  document.title = route.page === 'original' ? `${library.originals?.find(d=>d.id===route.id)?.title || '原始资料'} · 产品学习手册` : ['read','question'].includes(route.page) ? `${articleMap.get(route.id)?.title || '阅读'} · 产品学习手册` : '产品学习手册';
 }
 const setMain = html => { document.querySelector('#main-content').innerHTML = html; };
 const empty = (title, body, href, label) => `<div class="empty-state">${icon('book')}<h2>${esc(title)}</h2><p>${esc(body)}</p>${href ? `<a class="button secondary" href="${href}">${esc(label)}</a>` : ''}</div>`;
@@ -297,12 +308,43 @@ function renderSearchResults() {
   document.querySelector('#search-results').innerHTML = filtered.length ? filtered.slice(0,visibleCount).map(r=>articleRow(articleMap.get(r.id),r.snippet,route.q)).join('') : empty('没有找到对应资料','试试更短的关键词，或调整来源、岗位、主题与学习状态筛选。');
   document.querySelector('#load-more').innerHTML = filtered.length>visibleCount ? `<button class="button secondary load-more" data-action="more">再显示 ${Math.min(40,filtered.length-visibleCount)} 篇</button>` : '';
 }
+async function assetBytes(id) {
+  if (!library.assets[id]) throw new Error('未找到这张配图。');
+  if (import.meta.env.DEV && isPreview) return fetchBytes(`/__local_asset/${id}`);
+  return decryptBytes(vaultKey,await fetchBytes(`./data/assets/${id}.bin`),`asset:${id}`);
+}
 async function assetUrl(id) {
   if (import.meta.env.DEV && isPreview) return `/__local_asset/${id}`;
   if (assetUrls.has(id)) return assetUrls.get(id);
-  if (!library.assets[id]) throw new Error('未找到这张配图。');
-  const bytes = await decryptBytes(vaultKey,await fetchBytes(`./data/assets/${id}.bin`),`asset:${id}`);
+  const bytes = await assetBytes(id);
   const url = URL.createObjectURL(new Blob([bytes],{type:library.assets[id].mime})); assetUrls.set(id,url); return url;
+}
+async function originalFile(doc, index = 0) {
+  const file = doc.files[originalFileIndex(doc,index)];
+  if (file) return { bytes: await assetBytes(file.asset), name: file.name };
+  return { bytes: new TextEncoder().encode(articleMap.get(doc.articleIds[0]).originalMarkdown), name: doc.sourcePath.split('/').at(-1) };
+}
+async function renderOriginal(id) {
+  const doc = library.originals?.find(d => d.id === id), current = route;
+  if (!doc) return setMain(empty('未找到原始资料','可从原始资料目录重新选择。','#/originals','打开原始资料'));
+  let raw = '';
+  if (current.mode === 'raw') {
+    setMain('<p role="status">正在读取完整原始文件…</p>');
+    raw = new TextDecoder('utf-8',{ignoreBOM:true}).decode((await originalFile(doc, current.file)).bytes);
+    if (route !== current) return;
+  }
+  const rendered = originalPageMarkup(doc, articleMap, current, raw);
+  setMain(rendered.html);
+  if (current.mode !== 'raw') {
+    enhanceArticleContent(rendered.toc, rendered.diagrams, true);
+    const at = articleMap.get(current.at);
+    const targetId = at?.chapterId ? rendered.toc.find(t => t.title === at.title)?.id : at && `original-part-${at.id}`;
+    if (targetId) requestAnimationFrame(() => {
+      if (route !== current) return;
+      const target = document.getElementById(targetId);
+      target?.setAttribute('tabindex','-1'); target?.scrollIntoView({block:'start',behavior:'instant'}); target?.focus({preventScroll:true});
+    });
+  }
 }
 function renderArticle(id) {
   const a = articleMap.get(id);
@@ -321,7 +363,7 @@ function renderArticle(id) {
   setMain(`<div class="reader-top"><a href="#/library${a.category?`?category=${a.category}`:''}" class="back-link">${icon('back')} ${categories[a.category] || '资料库'}</a><div class="reader-buttons"><button class="button secondary ${previous.saved?'is-saved':''}" data-action="save" data-id="${id}">${icon('bookmark')} ${previous.saved?'已收藏':'收藏'}</button><button class="button ${previous.status==='done'?'secondary':'primary'}" id="complete-button" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'已完成 · 重新学习':'标记为已完成'}</button></div></div>
     ${knowledgeContextMarkup(a, library, articleMap, route.from)}
     <div class="reader-layout"><article class="reader-article"><header class="article-header"><div class="article-topic"><span class="topic-label ${a.track}">${categories[a.category]}</span><span>${esc(a.topic)}</span></div><h1 tabindex="-1">${esc(a.title)}</h1><div class="article-meta"><span>${esc(source.name)}</span><span>${icon('clock')} 约 ${a.minutes} 分钟</span><span>快照 ${source.date}</span></div></header>
-      ${a.originalMarkdown || a.chapterId ? `<div class="original-access">${a.chapterId ? `<a href="#/read/${a.chapterId}${stageQuery}">阅读整章原文</a>` : '<span>完整原文</span>'}${originalArticle?.originalMarkdown ? `<button class="text-button" data-action="original" data-id="${originalArticle.id}">${icon('download')} 下载原始 Markdown</button>` : ''}</div>` : ''}
+      ${a.originalId || a.originalMarkdown || a.chapterId ? `<div class="original-access">${a.originalId ? `<a href="${originalHref(a, route.from)}">查看所属原文 · 整份资料</a>` : a.chapterId ? `<a href="#/read/${a.chapterId}${stageQuery}">阅读整章原文</a>` : '<span>完整原文</span>'}${originalArticle?.originalMarkdown ? `<button class="text-button" data-action="original" data-id="${originalArticle.id}">${icon('download')} 下载原始 Markdown</button>` : ''}</div>` : ''}
       ${a.questionIds?.length ? `<details class="chapter-questions"><summary>按题练习（整章原文在下方）</summary><ul>${a.questionIds.map(q => `<li><a href="#/question/${q}">${esc(articleMap.get(q).title)}</a></li>`).join('')}</ul></details>` : ''}
       <div class="article-content">${html}</div>
       <section class="reading-notes"><h2>把这次阅读留下来</h2><p>写下一个判断、一个疑问，或你准备尝试的动作。</p><label class="sr-only" for="article-note">本篇学习笔记</label><textarea id="article-note" rows="5" maxlength="30000" placeholder="例如：我会如何把这个方法用到自己的项目里？">${esc(previous.note)}</textarea><div class="notes-footer"><span id="note-status">笔记随学习进度保存在当前浏览器</span><button class="button primary" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'重新学习':'完成这篇阅读'}</button></div></section>
@@ -346,10 +388,16 @@ function renderQuestion(id) {
   const rendered = exerciseMarkup(article,library,progress,articleMap);
   setMain(rendered.html); enhanceArticleContent(rendered.toc,rendered.diagrams);
 }
-function enhanceArticleContent(toc,diagrams) {
+function enhanceArticleContent(toc,diagrams,lazyDiagrams = false) {
   imageObserver = new IntersectionObserver(entries=>{ for(const entry of entries) if(entry.isIntersecting) { const img=entry.target; imageObserver.unobserve(img); assetUrl(img.dataset.asset).then(url=>{if(img.isConnected)img.src=url;}).catch(()=>{img.alt='配图加载失败，请刷新后重试';}); } },{rootMargin:'500px'});
   document.querySelectorAll('img[data-asset]').forEach(img=>imageObserver.observe(img));
-  renderDiagrams(document.querySelector('.article-content'), diagrams).catch(()=>toast('流程图加载失败，原文代码仍可阅读。'));
+  if (lazyDiagrams) {
+    diagramObserver = new IntersectionObserver(entries => { for (const entry of entries) if (entry.isIntersecting) {
+      diagramObserver.unobserve(entry.target);
+      renderDiagrams(entry.target, diagrams).catch(()=>toast('流程图加载失败，原文代码仍可阅读。'));
+    } }, {rootMargin:'500px'});
+    document.querySelectorAll('.article-content .diagram').forEach(figure => { const wrap = document.createElement('div'); figure.before(wrap); wrap.append(figure); diagramObserver.observe(wrap); });
+  } else renderDiagrams(document.querySelector('.article-content'), diagrams).catch(()=>toast('流程图加载失败，原文代码仍可阅读。'));
   document.querySelector('.article-content').addEventListener('click',event=>{
     const image = event.target.closest('img[data-asset]');
     if (image?.src) { window.open(image.src, '_blank', 'noopener'); return; }
@@ -413,6 +461,14 @@ async function onClick(event) {
   if(action==='menu')document.body.classList.toggle('menu-open');
   if(action==='more'){visibleCount+=40;renderSearchResults();}
   if(action==='more-questions'){visibleCount+=40;setMain(practiceMarkup(library,progress,articleMap,route,visibleCount));}
+  if(action==='more-originals'){visibleCount+=40;setMain(originalsMarkup(library,route,visibleCount));}
+  if(action==='download-original-file'){
+    try {
+      const doc=library.originals.find(d=>d.id===id), file=await originalFile(doc,Number(control.dataset.file)||0);
+      const url=URL.createObjectURL(new Blob([file.bytes],{type:'application/octet-stream'})), anchor=document.createElement('a');
+      anchor.href=url;anchor.download=file.name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已下载未经改写的原始文件。');
+    } catch(error) { toast(`原始文件下载失败：${error.message}`); }
+  }
   if(action==='show-knowledge'){const target=document.querySelector('#question-knowledge');target?.scrollIntoView({behavior:'instant',block:'start'});target?.focus({preventScroll:true});}
   if(action==='retry-question'){document.querySelector('.full-reference')?.removeAttribute('open');const target=document.querySelector('#question-answer');target?.scrollIntoView({behavior:'instant',block:'center'});target?.focus({preventScroll:true});}
   if(action==='save'){

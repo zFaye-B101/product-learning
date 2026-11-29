@@ -88,8 +88,35 @@ let diagramsVerified=0;
 for(const article of library.articles)for(const token of markdown.parse(article.markdown,{}).filter(t=>t.type==='fence'&&t.info.trim()==='mermaid')){
   try{await mermaid.parse(diagramSource(token.content));diagramsVerified++;}catch(error){throw new Error(`图表无法解析：${article.id} / ${error.message}`);}
 }
+const { originalPageMarkup } = await import('../src/originals.js');
+for(const doc of library.originals.filter(d=>['feishu-knowledge','feishu-interview'].includes(d.source))){
+  const page=dom.window.document.createElement('div');
+  page.innerHTML=originalPageMarkup(doc,articlesById,{}).html;
+  assert.deepEqual([...page.querySelectorAll('.original-part')].map(el=>el.id),doc.articleIds.map(id=>`original-part-${id}`),'原文渲染遗漏章节（检查未闭合的代码围栏）');
+  const headings=[...page.querySelectorAll('.original-content [id]')].map(el=>el.id);
+  assert.equal(headings.length,new Set(headings).size,'原文目录锚点重复');
+}
 dom.window.close();
 let originalsVerified=0;
+assert(library.originals?.length > 1000, '缺少原始资料入口');
+const originalDocuments = new Map(library.originals.map(d=>[d.id,d]));
+assert.equal(new Set(library.originals.map(d=>d.sourcePath)).size,library.originals.length,'同一原文件重复列出');
+for(const doc of library.originals){
+  assert(doc.articleIds.length,'原文不能是空文件');
+  for(const id of doc.articleIds)assert.equal(articlesById.get(id)?.originalId,doc.id,'原文与章节关联断开');
+  for(const file of doc.files){
+    assert(map[file.asset],`原始文件未加密：${file.path}`);
+    assert.equal(hash(await fs.readFile(map[file.asset].path)),hash(await fs.readFile(path.join(shared,file.path))),'原始文件字节存在变化');
+  }
+  if(doc.kind==='capture'){
+    const blocks=(await fs.readFile(path.join(shared,doc.sourcePath),'utf8')).trim().split('\n').map(JSON.parse);
+    const starts=blocks.filter((block,index)=>index===0||/^heading[12]$/.test(block.type)).map(block=>String(block.id));
+    assert.deepEqual(doc.articleIds.map(id=>articlesById.get(id).pathKey.split('/').at(-1)),starts,'整份原文遗漏或重排了章节');
+  }
+}
+for(const article of library.articles)if(article.kind==='feishu-question'||article.originalMarkdown!==undefined||article.chapterId){
+  assert(originalDocuments.has(article.originalId),`缺少所属原文：${article.id}`);
+}
 for(const article of library.articles)if(article.originalMarkdown!==undefined){
   assert.equal(article.originalMarkdown,await fs.readFile(path.join(shared,article.sourcePath),'utf8'),`原始 Markdown 存在删改：${article.sourcePath}`);
   originalsVerified++;

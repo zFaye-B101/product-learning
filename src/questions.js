@@ -3,6 +3,7 @@ import { practiceState } from './progress.js';
 import { stateSelect } from './roadmap.js';
 import { primaryKnowledgeSource, primaryQuestionSource, practiceTrack, trackLabels } from './content-policy.js';
 import { priorityLabels, priorityIds, priorityBadge, priorityPanel } from './priorities.js';
+import { originalHref } from './originals.js';
 
 export const typeLabels = { knowledge:'知识原文', question:'题目', case:'项目与实操', interview:'面试参考', resource:'工具与资源' };
 const masteryLabels = { todo:'待补', prompted:'需提示', ready:'能独立回答' };
@@ -95,7 +96,7 @@ export function exerciseMarkup(article, library, progress, articles) {
   const state = progress.practice[article.id] || {}, concepts = linkedConcepts(article.id,library);
   const source = library.sources.find(source => source.id === article.source);
   const answer = renderMarkdown(article.answerMarkdown ?? article.markdown);
-  return { ...answer, html:`<div class="question-reader-top"><a class="back-link" href="#/practice">返回题目训练</a><a href="#/read/${article.id}?from=${article.id}">阅读题目原文</a></div>
+  return { ...answer, html:`<div class="question-reader-top"><a class="back-link" href="#/practice">返回题目训练</a><a href="${article.originalId ? originalHref(article,article.id) : `#/read/${article.id}?from=${article.id}`}">${article.originalId ? '查看所属原文 · 整份资料' : '阅读题目原文'}</a></div>
     <article class="exercise"><header><div class="question-entry-meta"><span>${trackLabels[practiceTrack(article)]}</span><span>${questionLabel(article)}</span><span>${esc(source.name)}</span></div><h1>${esc(shortTitle(article))}</h1></header>${priorityPanel(library,article.id)}
     <section class="answer-draft"><label for="question-answer">先写下自己的回答或卡点</label><textarea id="question-answer" data-question-note="${article.id}" maxlength="30000" rows="6" placeholder="先写判断、理由和依据；如果不会，直接记下不懂的概念。">${esc(state.note || '')}</textarea><div class="answer-actions"><button class="button secondary" data-action="show-knowledge">卡住了，查知识</button><span id="draft-status" role="status">草稿自动保存在当前浏览器</span></div></section>
     <section class="question-support" id="question-knowledge" tabindex="-1"><div class="route-section-title"><h2>哪里卡住了？</h2><span>${library.knowledge.links[article.id].mode === 'curated' ? '按这道题关联' : '按主题关联，可按需选择'}</span></div><p>下面链接进入知识教材或方法原文。读完可直接返回这道题。</p>${library.knowledge.links[article.id].readings?.length?`<section class="priority-readings"><h3>这道题先查 · 知识星球对应章节</h3><ul class="knowledge-reading-list">${knowledgeLinks({readings:library.knowledge.links[article.id].readings},articles,article.id)}</ul></section>`:''}<div class="question-support-grid">${concepts.map(concept => `<section><h3>${esc(concept.title)}</h3><p>${esc(concept.gap)}</p><ul class="knowledge-reading-list">${knowledgeLinks({...concept,readings:concept.readings.filter(r=>!r.supplement)},articles,article.id)}</ul>${concept.readings.some(r=>r.supplement)?`<details class="supplementary"><summary>其他资料补充</summary><ul class="knowledge-reading-list">${knowledgeLinks({...concept,readings:concept.readings.filter(r=>r.supplement)},articles,article.id)}</ul></details>`:''}</section>`).join('')}</div><a class="related-question-link" href="#/knowledge?from=${article.id}">还有其他概念不清楚？打开知识地图</a></section>
