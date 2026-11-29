@@ -1,5 +1,6 @@
 const a = path => `aipm/docs/${path}`;
 const b = path => `aipm-wiki/docs/${path}`;
+const interview = path => `interview-prep/${path}`;
 export const curriculum = [
   { id: 'pm', title: '通用产品基本功', subtitle: '从理解问题，到推动一个有价值的产品落地。', color: 'blue', stages: [
     { title: '产品判断与用户价值', question: '为谁解决什么问题，为什么值得做？', output: '一页产品拆解：用户、场景、替代方案与价值。', readings: [a('pm/index.md'), a('pm/strategy.md'), a('pm/product-lifecycle.md')] },
@@ -7,7 +8,7 @@ export const curriculum = [
     { title: '产品设计与需求表达', question: '让方案能够被理解、实现和验收。', output: '核心流程图、可点击原型和简版 PRD。', readings: [a('pm/design.md'), a('pm/design-prototyping.md'), a('pm/prd.md')] },
     { title: '数据分析与增长', question: '用什么指标判断改动真的有效？', output: '指标口径、埋点方案和一份数据分析结论。', readings: [a('pm/data-analysis.md'), a('pm/monetization.md')] },
     { title: '交付、协作与迭代', question: '在时间与资源约束下，推动方案落地。', output: '一次迭代计划，以及反馈、修改、复验记录。', readings: [a('pm/project-management.md'), a('pm/design-evaluation.md')] },
-    { title: '作品集与面试表达', question: '用真实证据说明你的判断和贡献。', output: '一个完整案例，准备 3 分钟与 10 分钟讲述。', readings: [b('04-interview/preparation/project-deep-dive.md'), b('04-interview/preparation/portfolio-and-demo.md')] },
+    { title: '作品集与面试表达', question: '用真实证据说明你的判断和贡献。', output: '一个完整案例，准备 3 分钟与 10 分钟讲述，并练习追问。', readings: [b('04-interview/preparation/project-deep-dive.md'), b('04-interview/preparation/portfolio-and-demo.md'), interview('00_通用答题标准.md'), interview('03_面试追问库/00_高频追问Top20.md')] },
   ]},
   { id: 'ai', title: 'AI 应用专项', subtitle: '把模型能力接到真实任务，并验证效果与成本。', color: 'green', stages: [
     { title: '理解模型与能力边界', question: '什么任务适合 AI，什么时候容易失败？', output: '一份任务试用记录，包含成功样例与失败边界。', readings: [a('ai/llm-basics.md'), a('ai/capabilities.md')] },

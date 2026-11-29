@@ -14,3 +14,20 @@
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .diagram{margin:26px 0;border:1px solid var(--line);border-radius:10px;padding:16px;background:#fff}.diagram-canvas{overflow:auto;text-align:center;min-height:80px;font-size:12px;color:var(--muted)}.diagram-canvas>svg{min-width:600px;max-width:100%;height:auto}.diagram details{font-size:11px;color:var(--muted);margin-top:10px}.diagram summary,.ocr-text summary{cursor:pointer}.ocr-text{font-size:12px;color:var(--muted);margin:12px 0 24px;border-bottom:1px solid var(--line);padding-bottom:12px}.ocr-text p{margin:10px 0!important}.article-content math[display="block"]{display:block;overflow:auto;margin:22px 0}.article-content .katex-mathml{font-size:1.05em}
 .password-field input{min-width:0}.password-field .text-button{flex:0 0 auto;min-width:48px;white-space:nowrap}
+.interview-home{display:flex;justify-content:space-between;align-items:center;gap:24px;margin-top:30px;padding:26px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.interview-home h2,.interview-guide h2{font-size:20px;line-height:1.5}
+.interview-home p{color:var(--muted);font-size:14px;line-height:1.8;margin-top:8px}
+.interview-home .button{flex-shrink:0}
+.interview-guide{margin-bottom:26px;padding:22px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.interview-start{display:flex;flex-wrap:wrap;gap:12px 24px;margin:16px 0 24px;font-size:14px}
+.interview-start a{color:var(--blue);text-decoration:underline;text-underline-offset:4px}
+.interview-collections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.interview-collections a{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.interview-collections strong{font-size:16px;font-weight:500;color:var(--ink)}
+.interview-collections a:hover strong{color:var(--blue);text-decoration:underline;text-underline-offset:4px}
+.interview-collections span{font-size:14px;line-height:1.7;color:var(--muted)}
+.library-filters .select-filters{flex-wrap:wrap}
+.article-content .interview-answer{border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin:24px 0}
+.interview-answer summary{cursor:pointer;font-weight:500;color:var(--blue)}
+.article-content .interview-answer[open] summary{margin-bottom:18px}
+@media(max-width:740px){.interview-home{align-items:flex-start;flex-direction:column;gap:18px}.interview-collections{grid-template-columns:1fr;gap:20px}.interview-start{gap:14px 20px}.interview-home p,.interview-collections span{font-size:14px}}

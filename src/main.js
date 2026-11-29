@@ -146,7 +146,7 @@ function updateSidebarProgress() {
 function parseRoute() {
   const [url, query] = (location.hash.slice(1) || '/home').split('?');
   const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
-  return { page: parts[0] || 'home', id: parts[1], category: params.get('category') || '', source: params.get('source') || '', q: params.get('q') || '', status: params.get('status') || '' };
+  return { page: parts[0] || 'home', id: parts[1], category: params.get('category') || '', source: params.get('source') || '', q: params.get('q') || '', status: params.get('status') || '', topic: params.get('topic') || '', role: params.get('role') || '' };
 }
 function navigate() {
   if (!library) return;
@@ -180,20 +180,42 @@ function renderHome() {
         return `<li class="stage ${complete ? 'complete' : ''}"><div class="stage-number">${complete ? icon('check') : index+1}</div><details ${index===0 ? 'open' : ''}><summary><span><strong>${esc(stage.title)}</strong><small>${done} / ${stage.readings.length} 篇</small></span>${icon('chevron')}</summary><p class="stage-question">${esc(stage.question)}</p><ul class="stage-readings">${stage.readings.map(id=>`<li><a href="#/read/${id}">${record(id).status==='done' ? icon('check') : icon('book')}<span>${esc(articleMap.get(id).title)}</span></a></li>`).join('')}</ul><div class="stage-output"><span>动手产出</span><p>${esc(stage.output)}</p></div><a class="stage-start" href="#/read/${next}">${done ? '继续这个阶段' : '开始这个阶段'} ${icon('arrow')}</a></details></li>`;
       }).join('')}</ol></section>`;
     }).join('')}</div>
+    ${library.interview ? `<section class="interview-home"><div><h2>准备一次面试</h2><p>${library.interview.lessons} 道精讲、${library.interview.questions} 道题库和 ${library.interview.rubrics} 条评分标准，接着练习表达与追问。</p></div><a class="button secondary" href="#/library?category=interview">进入面试准备</a></section>` : ''}
     <section class="source-strip"><div><h2>资料就在手边</h2><p>不同来源统一检索，原始出处随时可查。</p></div><div class="source-links">${library.sources.map(s=>`<a href="#/library?source=${s.id}"><span>${esc(s.name)}</span><strong>${s.count}</strong></a>`).join('')}</div></section>`);
 }
+function interviewOverview() {
+  if (!library.interview || route.category !== 'interview' || route.source || route.q || route.topic || route.role) return '';
+  const info = library.interview;
+  const collections = [
+    ['interview-prep', '精讲与练习', `${info.lessons} 道精讲，配合知识卡与笔试练习`],
+    ['interview-bank', '按岗位刷题', `${info.questions} 道题，覆盖 AI、B 端、C 端与运营`],
+    ['interview-rubric', '对照评分标准', `${info.rubrics} 条标准，检查考点、回答和追问`],
+  ];
+  return `<section class="interview-guide" aria-label="面试准备入口"><h2>从答题框架开始，再按岗位练习</h2><div class="interview-start">${info.start.map(item => `<a href="#/read/${item.id}">${esc(item.title)}</a>`).join('')}</div><div class="interview-collections">${collections.map(([source, title, description]) => `<a href="#/library?category=interview&source=${source}"><strong>${title}</strong><span>${description}</span></a>`).join('')}</div></section>`;
+}
 function renderLibrary() {
-  const title = route.q ? `搜索「${esc(route.q)}」` : route.category ? categories[route.category] : '全部学习资料';
+  const title = route.q ? `搜索「${esc(route.q)}」` : route.source ? esc(sourceName(route.source)) : route.category ? categories[route.category] : '全部学习资料';
+  const candidates = library.articles.filter(a => (!route.category || a.category === route.category) && (!route.source || a.source === route.source));
+  const roles = ['AI 产品', 'B 端/SaaS', 'C 端产品', '运营'].filter(role => candidates.some(a => a.interviewRole === role));
+  const topics = [...new Set(candidates.filter(a => !route.role || a.interviewRole === route.role).map(a => a.topic).filter(Boolean))].sort((a,b) => a.localeCompare(b,'zh-CN'));
   setMain(`<div class="page-heading"><div><h1>${title}</h1><p>${route.q ? '搜索覆盖标题与正文，支持多个关键词组合。' : '按当前任务查阅，也可以从学习路线循序进入。'}</p></div><span class="count-badge">${library.articles.length} 篇资料</span></div>
+    ${interviewOverview()}
     <div class="library-filters"><div class="filter-tabs" role="group" aria-label="资料分类"><button class="filter-tab ${!route.category?'selected':''}" data-category="">全部</button>${Object.entries(categories).map(([id,name])=>`<button class="filter-tab ${route.category===id?'selected':''}" data-category="${id}">${name}</button>`).join('')}</div><div class="select-filters"><label>来源<select id="source-filter"><option value="">全部来源</option>${library.sources.map(s=>`<option value="${s.id}" ${route.source===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label><label>状态<select id="status-filter"><option value="">全部状态</option><option value="new" ${route.status==='new'?'selected':''}>未开始</option><option value="reading" ${route.status==='reading'?'selected':''}>学习中</option><option value="done" ${route.status==='done'?'selected':''}>已完成</option></select></label></div></div>
     <div class="results-heading" id="results-heading" role="status">正在查找资料…</div><div id="search-results" class="article-list"><div class="loading-row">正在检索正文…</div></div><div id="load-more"></div>`);
   document.querySelector('#source-filter').onchange = e=>changeFilter('source',e.target.value);
   document.querySelector('#status-filter').onchange = e=>changeFilter('status',e.target.value);
-  searchWorker.postMessage({ type: 'search', id: ++searchId, query: route.q, filters: { category: route.category, source: route.source } });
+  const options = (items, selected) => items.map(item => `<option value="${esc(item)}" ${selected===item?'selected':''}>${esc(item)}</option>`).join('');
+  document.querySelector('.select-filters').insertAdjacentHTML('beforeend', `${roles.length ? `<label>岗位方向<select id="role-filter"><option value="">全部岗位</option>${options(roles,route.role)}</select></label>` : ''}<label>主题<select id="topic-filter"><option value="">全部主题</option>${options(topics,route.topic)}</select></label>`);
+  document.querySelector('#role-filter')?.addEventListener('change',e=>changeFilter('role',e.target.value));
+  document.querySelector('#topic-filter').onchange = e=>changeFilter('topic',e.target.value);
+  searchWorker.postMessage({ type: 'search', id: ++searchId, query: route.q, filters: { category: route.category, source: route.source, topic: route.topic, role: route.role } });
 }
 function changeFilter(key,value) {
   const params = new URLSearchParams();
-  for (const name of ['q','category','source','status']) if ((name===key ? value : route[name])) params.set(name,name===key?value:route[name]);
+  const next = { ...route, [key]: value };
+  if (key === 'category' || key === 'source') { next.topic = ''; next.role = ''; }
+  if (key === 'role') next.topic = '';
+  for (const name of ['q','category','source','status','topic','role']) if (next[name]) params.set(name,next[name]);
   location.hash = `/library?${params}`;
 }
 function highlight(text,query) {
@@ -209,7 +231,7 @@ function articleRow(a, snippet = a.summary, query = '') {
 function renderSearchResults() {
   const filtered = results.filter(r=>!route.status || record(r.id).status===route.status);
   document.querySelector('#results-heading').textContent = `找到 ${filtered.length} 篇资料${route.source ? ` · ${sourceName(route.source)}` : ''}`;
-  document.querySelector('#search-results').innerHTML = filtered.length ? filtered.slice(0,visibleCount).map(r=>articleRow(articleMap.get(r.id),r.snippet,route.q)).join('') : empty('没有找到对应资料','试试更短的关键词，或取消来源与学习状态筛选。');
+  document.querySelector('#search-results').innerHTML = filtered.length ? filtered.slice(0,visibleCount).map(r=>articleRow(articleMap.get(r.id),r.snippet,route.q)).join('') : empty('没有找到对应资料','试试更短的关键词，或调整来源、岗位、主题与学习状态筛选。');
   document.querySelector('#load-more').innerHTML = filtered.length>visibleCount ? `<button class="button secondary load-more" data-action="more">再显示 ${Math.min(40,filtered.length-visibleCount)} 篇</button>` : '';
 }
 async function assetUrl(id) {
@@ -225,7 +247,9 @@ function renderArticle(id) {
   currentArticle = a;
   const previous = record(id), savedScroll = previous.scroll;
   progress.lastArticle = id; updateRecord(id,{status:previous.status==='done'?'done':'reading'});
-  const {html,toc,diagrams} = renderMarkdown(a.markdown), source = library.sources.find(s=>s.id===a.source);
+  const leadingHeading = a.markdown.match(/^#{1,2}\s+(.+)\r?\n/);
+  const body = a.kind && leadingHeading?.[1].trim() === a.title.trim() ? a.markdown.slice(leadingHeading[0].length) : a.markdown;
+  const {html,toc,diagrams} = renderMarkdown(body), source = library.sources.find(s=>s.id===a.source);
   setMain(`<div class="reader-top"><a href="#/library${a.category?`?category=${a.category}`:''}" class="back-link">${icon('back')} ${categories[a.category] || '资料库'}</a><div class="reader-buttons"><button class="button secondary ${previous.saved?'is-saved':''}" data-action="save" data-id="${id}">${icon('bookmark')} ${previous.saved?'已收藏':'收藏'}</button><button class="button ${previous.status==='done'?'secondary':'primary'}" id="complete-button" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'已完成 · 重新学习':'标记为已完成'}</button></div></div>
     <div class="reader-layout"><article class="reader-article"><header class="article-header"><div class="article-topic"><span class="topic-label ${a.track}">${categories[a.category]}</span><span>${esc(a.topic)}</span></div><h1 tabindex="-1">${esc(a.title)}</h1><div class="article-meta"><span>${esc(source.name)}</span><span>${icon('clock')} 约 ${a.minutes} 分钟</span><span>快照 ${source.date}</span></div></header>
       <div class="article-content">${html}</div>

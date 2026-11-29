@@ -48,5 +48,29 @@ for(const article of library.articles){if(article.text.length<200)continue;const
 const ids=new Set(library.articles.map(a=>a.id));
 assert.equal(ids.size,library.articles.length);
 for(const track of library.curriculum)for(const stage of track.stages)for(const id of stage.readings)assert(ids.has(id),`路线链接无效：${id}`);
+for(const item of library.interview?.start || [])assert(ids.has(item.id),`面试入口无效：${item.title}`);
+for(const article of library.articles)for(const match of article.markdown.matchAll(/\]\(#\/read\/([^\s)]+)\)/g))assert(ids.has(match[1]),`内部阅读链接无效：${article.id}`);
+if(library.interview){
+  const directory=path.join(shared,'找工作资料/产品经理/03-面试');
+  const bank=JSON.parse(await fs.readFile(path.join(directory,'06_题库五库合并/merged.json'),'utf8'));
+  const manual=JSON.parse(await fs.readFile(path.join(directory,'07_面试官指南/manual.json'),'utf8'));
+  const questions=library.articles.filter(a=>a.kind==='question'),rubrics=library.articles.filter(a=>a.kind==='rubric');
+  assert.equal(questions.length,bank.length);assert.equal(rubrics.length,manual.length);
+  assert.equal(library.interview.questions,bank.length);assert.equal(library.interview.rubrics,manual.length);
+  for(const row of bank){const article=questions.find(a=>a.questionNo===row.no);assert(article?.markdown.includes(row.answer.trim()),`题库答案遗漏：${row.no}`);assert.equal(article.interviewRole,row.track);}
+  for(const row of manual){const article=rubrics.find(a=>a.questionNo===row.i);for(const field of ['kaocha','low','high','supp','score'])assert(article?.markdown.includes(row[field].trim()),`评分字段遗漏：${row.i}/${field}`);}
+  let lessonCount=0;
+  for(const file of await fs.readdir(path.join(directory,'01_题目精讲'))){
+    if(!file.endsWith('.md'))continue;
+    const original=await fs.readFile(path.join(directory,'01_题目精讲',file),'utf8');
+    const starts=[...original.matchAll(/^## Q(\d+)[｜|].+$/gm)];lessonCount+=starts.length;
+    for(let i=0;i<starts.length;i++){
+      const section=original.slice(starts[i].index,starts[i+1]?.index??original.length).trim();
+      const article=library.articles.find(a=>a.kind==='lesson'&&a.questionNo===Number(starts[i][1]));
+      assert(article?.markdown.includes(section),`精讲内容遗漏：${file}/Q${starts[i][1]}`);
+    }
+  }
+  assert.equal(library.articles.filter(a=>a.kind==='lesson').length,lessonCount);assert.equal(library.interview.lessons,lessonCount);
+}
 for(const article of library.articles)for(const match of article.markdown.matchAll(/asset:([a-f0-9]{32})/g))assert(map[match[1]],`缺少配图：${match[1]}`);
 console.log(JSON.stringify({result:'PASS',articles:library.articles.length,assetsVerified:Object.keys(map).length,originalFilesUnchanged:Object.keys(checksums).length,productionFiles:files.length,plaintextLeaks:0,duplicateNonces:0},null,2));

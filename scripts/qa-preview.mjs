@@ -5,6 +5,7 @@ import http from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { deriveKey, encryptBytes, KDF_ITERATIONS } from '../src/crypto.js';
 const dir=path.resolve('.local/qa-dist');
+const port=Number(process.env.QA_PORT || 4174);
 await fs.rm(dir,{recursive:true,force:true});
 await fs.cp('dist',dir,{recursive:true});
 await fs.rm(path.join(dir,'data'),{recursive:true,force:true});
@@ -25,4 +26,4 @@ http.createServer(async(req,res)=>{
     const bytes=await fs.readFile(file);
     res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);
   }catch{res.writeHead(404);res.end('Not found');}
-}).listen(4174,'127.0.0.1',()=>console.log('QA preview: http://127.0.0.1:4174/ (independent local-only test key)'));
+}).listen(port,'127.0.0.1',()=>console.log(`QA preview: http://127.0.0.1:${port}/ (independent local-only test key)`));

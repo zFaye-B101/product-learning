@@ -6,6 +6,8 @@ export function searchArticles(articles, query, filters = {}) {
     if (filters.category && a.category !== filters.category) continue;
     if (filters.source && a.source !== filters.source) continue;
     if (filters.track && a.track !== filters.track) continue;
+    if (filters.topic && a.topic !== filters.topic) continue;
+    if (filters.role && a.interviewRole !== filters.role) continue;
     const title = normalize(a.title), text = normalize(a.text), topic = normalize(a.topic);
     if (terms.some(term => !title.includes(term) && !text.includes(term) && !topic.includes(term))) continue;
     let score = a.isIndex ? -3 : 0;

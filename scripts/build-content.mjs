@@ -4,6 +4,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { deriveKey, encryptBytes, decryptBytes, KDF_ITERATIONS } from '../src/crypto.js';
 import { curriculum } from './curriculum.mjs';
+import { interviewSources, loadInterviewContent } from './interview-content.mjs';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -71,6 +72,7 @@ const sources = [
   { id: 'feishu-knowledge', name: '飞书 AI 产品知识库', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
   { id: 'feishu-interview', name: '飞书面试 290 题', author: '原飞书文档作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
   { id: 'feishu-linked', name: '飞书实操与扩展', author: '各原始资料作者', license: '个人学习归档，保留原作者权益', date: '2026-11-29' },
+  ...interviewSources(shared),
 ];
 for (const source of sources.slice(0, 2)) {
   const files = (await walk(path.join(source.dir, 'docs'))).filter(f => f.endsWith('.md'));
@@ -155,8 +157,12 @@ for (const dir of feishuDirs) {
     for (const block of section.blocks) aliases[`feishu/${baseName}/block-${block.id}`] = id;
   }
 }
-// Resolve source-relative links without changing source files.
-const byAbsoluteFile = new Map(articles.filter(a => a.file).map(a => [path.resolve(a.file), a.id]));
+const importedInterview = await loadInterviewContent({ shared, read, walk, idFor: stableId });
+articles.push(...importedInterview.articles);
+Object.assign(aliases, importedInterview.aliases);
+// Resolve source-relative links without changing source files. Chapters own file links;
+// individual questions retain the same file only as the base for relative assets.
+const byAbsoluteFile = new Map(articles.filter(a => a.file && !a.section).map(a => [path.resolve(a.file), a.id]));
 for (const article of articles) {
   if (article.file) {
     // Normalize authored HTML images too; code-fenced examples stay untouched.
@@ -183,12 +189,13 @@ for (const article of articles) {
         // Preserve unmatched source links as explicit upstream links, never as broken local routes.
         const source = sources.find(s => s.id === article.source);
         const rel = path.relative(source.dir, absolute).replaceAll(path.sep, '/');
-        if (!rel.startsWith('..')) article.markdown = article.markdown.replace(full, `[${label}](${source.url}/blob/main/${rel.split('/').map(encodeURIComponent).join('/')})`);
+        const upstream = [source.repositoryPath, rel].filter(Boolean).join('/');
+        if (!rel.startsWith('..')) article.markdown = article.markdown.replace(full, `[${label}](${source.url}/blob/main/${upstream.split('/').map(encodeURIComponent).join('/')})`);
       }
     }
   }
   article.text = cleanText(article.markdown);
-  article.summary = article.text.replace(article.title, '').trim().slice(0, 165);
+  article.summary ||= article.text.replace(article.title, '').trim().slice(0, 165);
   article.minutes = Math.max(1, Math.ceil(article.text.length / 650));
   delete article.file;
 }
@@ -199,7 +206,7 @@ for (const track of curriculum) for (const stage of track.stages) {
   });
 }
 const library = {
-  version: 1, builtAt: new Date().toISOString(), articles, curriculum,
+  version: 1, builtAt: new Date().toISOString(), articles, curriculum, interview: importedInterview.interview,
   sources: sources.map(({ dir, ...s }) => ({ ...s, count: articles.filter(a => a.source === s.id).length })),
   assets: Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, { mime: asset.mime, size: asset.size }])),
   externalReferences: [{ title: 'get259/AIPM', url: 'https://github.com/get259/AIPM', description: '按原收录约定，仅保留链接。' }],
