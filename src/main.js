@@ -2,6 +2,7 @@ import './style.css';
 import './roadmap.css';
 import './questions.css';
 import './originals.css';
+import './interview-manual.css';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
@@ -13,6 +14,7 @@ import { scheduleMarkup, moduleMarkup, workspaceMarkup, routeProgressMarkup } fr
 import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeContextMarkup, materialsMarkup, typeLabels } from './questions.js';
 import { priorityIds } from './priorities.js';
 import { originalsMarkup, originalPageMarkup, originalHref, originalFileIndex } from './originals.js';
+import { isInterviewManual, parseInterviewManual, manualBodyMarkup, manualTocMarkup } from './interview-manual.js';
 
 const icons = {
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
@@ -335,10 +337,11 @@ async function renderOriginal(id) {
   }
   const rendered = originalPageMarkup(doc, articleMap, current, raw);
   setMain(rendered.html);
+  if(rendered.manual) initializeManualNavigation();
   if (current.mode !== 'raw') {
     enhanceArticleContent(rendered.toc, rendered.diagrams, true);
     const at = articleMap.get(current.at);
-    const targetId = at?.chapterId ? rendered.toc.find(t => t.title === at.title)?.id : at && `original-part-${at.id}`;
+    const targetId = current.section ? rendered.toc.find(t=>t.title===current.section || t.id===current.section)?.id : at?.chapterId ? rendered.toc.find(t => t.title === at.title)?.id : at && `original-part-${at.id}`;
     if (targetId) requestAnimationFrame(() => {
       if (route !== current) return;
       const target = document.getElementById(targetId);
@@ -354,7 +357,9 @@ function renderArticle(id) {
   progress.lastArticle = id; updateRecord(id,{status:previous.status==='done'?'done':'reading'});
   const leadingHeading = a.markdown.match(/^#{1,2}\s+(.+)\r?\n/);
   const body = a.kind && leadingHeading?.[1].trim() === a.title.trim() ? a.markdown.slice(leadingHeading[0].length) : a.markdown;
-  const {html,toc,diagrams} = renderMarkdown(body), source = library.sources.find(s=>s.id===a.source);
+  const manual=isInterviewManual(a) && route.mode!=='pages' ? parseInterviewManual(body) : null;
+  const {html,toc,diagrams} = manual ? {html:manualBodyMarkup(manual,{originalId:a.originalId}),toc:manual.blocks.map(({title,id,level})=>({title,id,level})),diagrams:[]} : renderMarkdown(body);
+  const source = library.sources.find(s=>s.id===a.source);
   const originalArticle = a.chapterId ? articleMap.get(a.chapterId) : a;
   const context = new URLSearchParams();
   if (route.from) context.set('from',route.from);
@@ -362,24 +367,31 @@ function renderArticle(id) {
   const stageQuery = context.size ? `?${context}` : '';
   setMain(`<div class="reader-top"><a href="#/library${a.category?`?category=${a.category}`:''}" class="back-link">${icon('back')} ${categories[a.category] || '资料库'}</a><div class="reader-buttons"><button class="button secondary ${previous.saved?'is-saved':''}" data-action="save" data-id="${id}">${icon('bookmark')} ${previous.saved?'已收藏':'收藏'}</button><button class="button ${previous.status==='done'?'secondary':'primary'}" id="complete-button" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'已完成 · 重新学习':'标记为已完成'}</button></div></div>
     ${knowledgeContextMarkup(a, library, articleMap, route.from)}
-    <div class="reader-layout"><article class="reader-article"><header class="article-header"><div class="article-topic"><span class="topic-label ${a.track}">${categories[a.category]}</span><span>${esc(a.topic)}</span></div><h1 tabindex="-1">${esc(a.title)}</h1><div class="article-meta"><span>${esc(source.name)}</span><span>${icon('clock')} 约 ${a.minutes} 分钟</span><span>快照 ${source.date}</span></div></header>
+    <div class="reader-layout ${manual?'manual-reader-layout':''}">${manual?manualTocMarkup(manual):''}<article class="reader-article"><header class="article-header"><div class="article-topic"><span class="topic-label ${a.track}">${categories[a.category]}</span><span>${esc(a.topic)}</span></div><h1 tabindex="-1">${esc(a.title)}</h1><div class="article-meta"><span>${esc(source.name)}</span><span>${icon('clock')} 约 ${a.minutes} 分钟</span><span>快照 ${source.date}</span></div>${manual?`<p class="manual-reading-note">按原有轮次、主题和题目连续阅读。跨页内容已衔接，正文完整保留。</p>`:''}</header>
       ${a.originalId || a.originalMarkdown || a.chapterId ? `<div class="original-access">${a.originalId ? `<a href="${originalHref(a, route.from)}">查看所属原文 · 整份资料</a>` : a.chapterId ? `<a href="#/read/${a.chapterId}${stageQuery}">阅读整章原文</a>` : '<span>完整原文</span>'}${originalArticle?.originalMarkdown ? `<button class="text-button" data-action="original" data-id="${originalArticle.id}">${icon('download')} 下载原始 Markdown</button>` : ''}</div>` : ''}
       ${a.questionIds?.length ? `<details class="chapter-questions"><summary>按题练习（整章原文在下方）</summary><ul>${a.questionIds.map(q => `<li><a href="#/question/${q}">${esc(articleMap.get(q).title)}</a></li>`).join('')}</ul></details>` : ''}
-      <div class="article-content">${html}</div>
+      ${manual?`<nav class="manual-view-links" aria-label="原文查看方式"><span aria-current="page">分层阅读</span><a href="#/original/${a.originalId}?mode=pages&at=${a.id}">按原页阅读</a><a href="#/original/${a.originalId}?mode=raw&at=${a.id}">文件原貌</a></nav>`:''}
+      <div class="article-content ${manual?'manual-content':''}">${html}</div>
       <section class="reading-notes"><h2>把这次阅读留下来</h2><p>写下一个判断、一个疑问，或你准备尝试的动作。</p><label class="sr-only" for="article-note">本篇学习笔记</label><textarea id="article-note" rows="5" maxlength="30000" placeholder="例如：我会如何把这个方法用到自己的项目里？">${esc(previous.note)}</textarea><div class="notes-footer"><span id="note-status">笔记随学习进度保存在当前浏览器</span><button class="button primary" data-action="complete" data-id="${id}">${icon('check')} ${previous.status==='done'?'重新学习':'完成这篇阅读'}</button></div></section>
       <section class="source-note"><h2>资料来源</h2><p>${esc(source.author)} · ${esc(source.license)}</p><p>此处按归档快照呈现。产品能力、价格与招聘信息请结合原始来源核对。</p>${a.origin?`<a href="${esc(a.origin)}" target="_blank" rel="noopener noreferrer">打开原始出处 ${icon('external')}</a>`:''}</section></article>
-      <aside class="reader-toc" aria-label="文章目录"><h2>本篇目录</h2><div class="toc-links">${toc.filter(t=>t.level<=3).slice(0,80).map(t=>`<a href="#${t.id}" data-scroll="${t.id}" class="toc-level-${t.level}">${esc(t.title)}</a>`).join('') || '<p class="muted">这是一篇短文。</p>'}</div><div class="reading-position"><span>阅读位置</span><strong id="reading-percent">${Math.round(savedScroll*100)}%</strong><div class="progress-bar"><span id="reading-position-bar" style="width:${savedScroll*100}%"></span></div></div></aside></div>`);
+      ${manual?'':`<aside class="reader-toc" aria-label="文章目录"><h2>本篇目录</h2><div class="toc-links">${toc.filter(t=>t.level<=3).slice(0,80).map(t=>`<a href="#${t.id}" data-scroll="${t.id}" class="toc-level-${t.level}">${esc(t.title)}</a>`).join('') || '<p class="muted">这是一篇短文。</p>'}</div><div class="reading-position"><span>阅读位置</span><strong id="reading-percent">${Math.round(savedScroll*100)}%</strong><div class="progress-bar"><span id="reading-position-bar" style="width:${savedScroll*100}%"></span></div></div></aside>`}</div>`);
+  if(manual) initializeManualNavigation();
   document.querySelector('#article-note').addEventListener('input',()=>{ document.querySelector('#note-status').textContent='正在保存…'; clearTimeout(noteTimer); noteTimer=setTimeout(()=>{saveCurrentNote();document.querySelector('#note-status').textContent='笔记已保存到当前浏览器';},450); });
   enhanceArticleContent(toc,diagrams);
   if (route.section) {
-    const section = toc.find(item => item.title === route.section);
+    const pageNumber=Number(route.section.match(/^第 (\d+) 页$/)?.[1]);
+    const section = toc.find(item => item.title === route.section || item.id===route.section) || (manual && pageNumber ? manual.blocks.find(block=>block.page>=pageNumber) : null);
     if (section) requestAnimationFrame(() => {
       const target = document.getElementById(section.id);
-      target?.classList.add('reading-target'); target?.setAttribute('tabindex','-1');
+      if(!manual) target?.classList.add('reading-target'); target?.setAttribute('tabindex','-1');
       target?.scrollIntoView({block:'start',behavior:'instant'}); target?.focus({preventScroll:true});
     });
     else toast('未找到对应章节，已打开完整原文，可通过目录查找。');
   } else if(savedScroll>0 && savedScroll<0.98) requestAnimationFrame(()=>window.scrollTo({top:savedScroll*Math.max(0,document.documentElement.scrollHeight-innerHeight),behavior:'instant'}));
+}
+function initializeManualNavigation() {
+  const navigation=document.querySelector('.manual-toc');
+  if(navigation) navigation.open=!window.matchMedia('(max-width: 980px)').matches;
 }
 function renderQuestion(id) {
   const article = articleMap.get(id);
@@ -455,7 +467,17 @@ async function importBackup(event) {
 }
 async function onClick(event) {
   const filter=event.target.closest('[data-category]');if(filter)return changeFilter('category',filter.dataset.category);
-  const toc=event.target.closest('[data-scroll]');if(toc){event.preventDefault();document.getElementById(toc.dataset.scroll)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});return;}
+  const toc=event.target.closest('[data-scroll]');if(toc){
+    event.preventDefault();const navigation=toc.closest('.manual-toc'), target=document.getElementById(toc.dataset.scroll);
+    if(navigation){
+      navigation.querySelectorAll('[aria-current="location"]').forEach(link=>link.removeAttribute('aria-current'));
+      toc.setAttribute('aria-current','location');
+      if(matchMedia('(max-width: 980px)').matches) navigation.open=false;
+    }
+    target?.scrollIntoView({behavior:navigation || matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+    if(navigation) target?.focus({preventScroll:true});
+    return;
+  }
   const control=event.target.closest('[data-action]');if(!control)return;
   const {action,id}=control.dataset;
   if(action==='menu')document.body.classList.toggle('menu-open');

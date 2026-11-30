@@ -89,6 +89,21 @@ for(const article of library.articles)for(const token of markdown.parse(article.
   try{await mermaid.parse(diagramSource(token.content));diagramsVerified++;}catch(error){throw new Error(`图表无法解析：${article.id} / ${error.message}`);}
 }
 const { originalPageMarkup } = await import('../src/originals.js');
+const { isInterviewManual, parseInterviewManual } = await import('../src/interview-manual.js');
+const compactManual=text=>text.replace(/^## 第 \d+ 页\s*$/gm,'').replace(/\s/g,'');
+for(const doc of library.originals.filter(isInterviewManual)){
+  const source=articlesById.get(doc.articleIds[0]).markdown, model=parseInterviewManual(source);
+  assert(model,'面试官指南必须完整识别后再提供分层阅读');
+  assert.equal(model.rounds.length,4);assert.equal(model.topics.length,20);assert.equal(model.questions.length,500);
+  assert.deepEqual(model.questions.map(q=>q.number),Array.from({length:500},(_,i)=>i+1));
+  const page=dom.window.document.createElement('div');page.innerHTML=originalPageMarkup(doc,articlesById,{}).html;
+  const displayed=[...page.querySelectorAll('[data-manual-source]')].map(el=>el.textContent).join('');
+  assert.equal(compactManual(displayed),compactManual(source),'分层阅读删改或重排了原文；只允许移除页码及调整排版空白');
+  assert.equal(page.querySelectorAll('.manual-field').length,2500,'500 道题的五个评分栏目须全部保留');
+  for(const link of page.querySelectorAll('.manual-toc [data-scroll]'))assert(page.querySelector(`#${link.dataset.scroll}`),'分层目录存在无效定位');
+  const paged=originalPageMarkup(doc,articlesById,{mode:'pages'});
+  assert.equal(paged.toc.filter(t=>/^第 \d+ 页$/.test(t.title)).length,204);
+}
 for(const doc of library.originals.filter(d=>['feishu-knowledge','feishu-interview'].includes(d.source))){
   const page=dom.window.document.createElement('div');
   page.innerHTML=originalPageMarkup(doc,articlesById,{}).html;

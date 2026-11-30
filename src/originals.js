@@ -1,4 +1,5 @@
 import { escapeHtml as esc, renderMarkdown } from './reader.js';
+import { isInterviewManual, parseInterviewManual, manualBodyMarkup, manualTocMarkup } from './interview-manual.js';
 
 export const originalFileIndex = (doc, value) => Math.max(0, Math.min(doc.files.length - 1, Math.floor(Number(value)) || 0));
 
@@ -26,20 +27,26 @@ export function originalPageMarkup(doc, articles, route, rawText = '') {
   const base = `#/original/${doc.id}?`, reading = base + params;
   params.set('mode','raw');
   const raw = base + params, isRaw = route.mode === 'raw';
+  const pagedParams=new URLSearchParams(params);pagedParams.set('mode','pages');
+  const paged=base+pagedParams, isManual=isInterviewManual(doc);
+  const manual=isManual && !isRaw && route.mode!=='pages' ? parseInterviewManual(articles.get(doc.articleIds[0]).markdown) : null;
   const fileIndex = originalFileIndex(doc, route.file);
   const filename = doc.files[fileIndex]?.name || doc.sourcePath.split('/').at(-1);
   const rendered = { html:'', toc:[], diagrams:[] };
   if (isRaw) rendered.html = `<pre class="original-raw" tabindex="0" aria-label="原始文件内容"><code>${esc(rawText).replaceAll('\r','&#13;')}</code></pre>`;
-  else for (const id of doc.articleIds) {
+  else if(manual) {
+    rendered.html=`<section id="original-part-${doc.articleIds[0]}" class="original-part">${manualBodyMarkup(manual,{originalId:doc.id})}</section>`;
+    rendered.toc=manual.blocks.map(({title,id,level})=>({title,id,level}));
+  } else for (const id of doc.articleIds) {
     // Isolate authored fences/HTML so an unfinished block cannot consume the next chapter.
     const part = renderMarkdown(articles.get(id).markdown, { headingPrefix:`original-section-${id}`, diagramOffset:rendered.diagrams.length });
     rendered.html += `<section id="original-part-${id}" class="original-part">${part.html}</section>`;
     rendered.toc.push(...part.toc); rendered.diagrams.push(...part.diagrams);
   }
   const at = articles.get(route.at);
-  return { ...rendered, html:`<div class="reader-top original-return"><a class="back-link" href="#/originals">← 原始资料</a>${route.from && articles.has(route.from) ? `<a class="button secondary" href="#/question/${esc(route.from)}">返回刚才的题目</a>` : at ? `<a class="button secondary" href="#/read/${at.id}">返回章节阅读</a>` : ''}</div>
-    <header class="original-heading"><span class="eyebrow">${doc.kind === 'capture' ? '整份采集快照 · 原顺序' : '整份原文件'}</span><h1>${esc(doc.title)}</h1><p>${isRaw ? '以下文字与归档文件逐字一致，未做摘要或改写。' : '按来源顺序连续展示，题目和答案全部展开。可切换「文件原貌」核对原始文字。'}</p><p class="original-path">${esc(isRaw ? doc.files[fileIndex]?.path || doc.sourcePath : doc.sourcePath)}</p></header>
-    <div class="original-toolbar"><nav aria-label="原文查看方式"><a class="${!isRaw ? 'selected' : ''}" ${!isRaw ? 'aria-current="page"' : ''} href="${reading}">连续阅读</a><a class="${isRaw ? 'selected' : ''}" ${isRaw ? 'aria-current="page"' : ''} href="${raw}">文件原貌</a></nav><button class="button secondary" data-action="download-original-file" data-id="${doc.id}" data-file="${fileIndex}">下载${isRaw ? ` ${esc(filename)}` : '原始文件'}</button></div>
+  return { ...rendered, manual, html:`<div class="reader-top original-return"><a class="back-link" href="#/originals">← 原始资料</a>${route.from && articles.has(route.from) ? `<a class="button secondary" href="#/question/${esc(route.from)}">返回刚才的题目</a>` : at ? `<a class="button secondary" href="#/read/${at.id}">返回章节阅读</a>` : ''}</div>
+    <header class="original-heading"><h1>${esc(doc.title)}</h1><p>${isRaw ? '以下文字与归档文件逐字一致，未做摘要或改写。' : manual ? `按原有轮次、主题和题目连续阅读，跨页内容已衔接。${manual.questions.length} 道题及评分内容完整保留。` : '按来源顺序连续展示，题目和答案全部展开。可切换「文件原貌」核对原始文字。'}</p><p class="original-path">${esc(isRaw ? doc.files[fileIndex]?.path || doc.sourcePath : doc.sourcePath)}</p></header>
+    <div class="original-toolbar"><nav aria-label="原文查看方式"><a class="${!isRaw && route.mode!=='pages' ? 'selected' : ''}" ${!isRaw && route.mode!=='pages' ? 'aria-current="page"' : ''} href="${reading}">${isManual?'分层阅读':'连续阅读'}</a>${isManual?`<a class="${route.mode==='pages'?'selected':''}" ${route.mode==='pages'?'aria-current="page"':''} href="${paged}">按原页阅读</a>`:''}<a class="${isRaw ? 'selected' : ''}" ${isRaw ? 'aria-current="page"' : ''} href="${raw}">文件原貌</a></nav><button class="button secondary" data-action="download-original-file" data-id="${doc.id}" data-file="${fileIndex}">下载${isRaw ? ` ${esc(filename)}` : '原始文件'}</button></div>
     ${isRaw && doc.files.length > 1 ? `<nav class="original-file-tabs" aria-label="归档文件">${doc.files.map((file,index) => `<a href="${raw}&file=${index}" ${fileIndex === index ? 'aria-current="page"' : ''}>${esc(file.name)}</a>`).join('')}</nav>` : ''}
-    <div class="original-layout">${!isRaw ? `<details class="original-toc" open><summary>原文目录 · ${rendered.toc.filter(t => t.level <= 2).length} 节</summary><nav aria-label="原文目录">${rendered.toc.filter(t => t.level <= 2).map(t => `<a href="#${t.id}" data-scroll="${t.id}" class="toc-level-${t.level}">${esc(t.title)}</a>`).join('')}</nav></details>` : ''}<article class="article-content original-content ${isRaw ? 'raw-mode' : ''}">${rendered.html}</article></div>` };
+    <div class="original-layout ${manual?'manual-layout':''}">${manual?manualTocMarkup(manual):!isRaw ? `<details class="original-toc" open><summary>原文目录 · ${rendered.toc.filter(t => t.level <= 2).length} 节</summary><nav aria-label="原文目录">${rendered.toc.filter(t => t.level <= 2).map(t => `<a href="#${t.id}" data-scroll="${t.id}" class="toc-level-${t.level}">${esc(t.title)}</a>`).join('')}</nav></details>` : ''}<article class="article-content original-content ${manual?'manual-content':''} ${isRaw ? 'raw-mode' : ''}">${rendered.html}</article></div>` };
 }
