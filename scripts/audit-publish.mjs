@@ -138,7 +138,30 @@ for(const article of library.articles)if(article.originalMarkdown!==undefined){
 }
 for(const track of library.curriculum)for(const stage of track.stages)for(const id of stage.readings)assert(ids.has(id),`路线链接无效：${id}`);
 for(const item of library.interview?.start || [])assert(ids.has(item.id),`面试入口无效：${item.title}`);
-for(const article of library.articles)for(const match of article.markdown.matchAll(/\]\(#\/read\/([^\s)]+)\)/g))assert(ids.has(match[1]),`内部阅读链接无效：${article.id}`);
+for(const article of library.articles)for(const match of article.markdown.matchAll(/\]\(#\/read\/([^\s)]+)\)/g))assert(ids.has(match[1].split(/[?#]/)[0]),`内部阅读链接无效：${article.id}`);
+const preparation = library.preparation;
+assert(preparation?.items.length, '缺少私人面试工作台');
+const prepIds = new Set(preparation.items.map(item => item.id));
+assert.equal(prepIds.size, preparation.items.length);
+for (const item of preparation.items) {
+  assert(ids.has(item.articleId)); assert(ids.has(item.resumeId));
+  assert(item.related.every(id => prepIds.has(id)), '面试追问关联断开');
+  for (const reading of [...item.readings, ...item.questionLinks.flatMap(q => q.readings)]) {
+    const article = articlesById.get(reading.id); assert(article, '备考参考缺失');
+    const tokens = markdown.parse(article.markdown, {});
+    assert(tokens.some((t,i) => t.type === 'heading_open' && tokens[i+1]?.content === reading.section), '备考章节定位失效');
+  }
+  for (const question of item.questionLinks) assert(library.knowledge.questions.includes(question.question), '原题关联失效');
+  for (const text of [item.detail, item.question, item.followup]) if (text.length > 16) assert(!publicText.includes(text), '公开构建包含私人追问明文');
+}
+for (const id of preparation.firstRound) assert(prepIds.has(id));
+for (const [file, digest] of Object.entries(JSON.parse(await fs.readFile('.local/preparation-source-checksums.json','utf8')))) assert.equal(hash(await fs.readFile(file)), digest, '私人来源在导入后发生变化');
+for (const article of library.articles.filter(a => a.source === 'preparation')) {
+  assert(!/\]\(<?\/(?:Users|private)\//.test(article.markdown), '备考正文保留了不可用的本机链接');
+  if (article.privateOriginalMarkdown?.length > 100) assert(!publicText.includes(article.privateOriginalMarkdown.slice(0,100)), '公开构建包含私人原文');
+}
+const wrongKey = await deriveKey('publication-audit-invalid-key',vault.kdf.salt,vault.kdf.iterations);
+await assert.rejects(decryptBytes(wrongKey,encrypted,'library:v1'),'错误口令不应读取资料');
 if(library.interview){
   const directory=path.join(shared,'找工作资料/产品经理/03-面试');
   const bank=JSON.parse(await fs.readFile(path.join(directory,'06_题库五库合并/merged.json'),'utf8'));

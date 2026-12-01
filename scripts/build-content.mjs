@@ -11,6 +11,7 @@ import { feishuQuestionMetadata, practiceTrack } from '../src/content-policy.js'
 import { buildPrimaryPriorities } from './primary-priorities.mjs';
 import { bilingualArticles } from './bilingual-content.mjs';
 import { buildOriginalDocuments } from './original-documents.mjs';
+import { loadPreparation } from './preparation-content.mjs';
 
 const root = process.cwd();
 const shared = path.resolve(process.env.SHARED_ROOT || path.join(root, '../shared'));
@@ -231,7 +232,26 @@ for (const track of curriculum) for (const stage of track.stages) {
 }
 const roadmap = buildTwoWeekRoute(articles);
 const originals = await buildOriginalDocuments({ articles, shared, addAsset, exists, idFor: stableId });
+const prep = await loadPreparation({
+  directory: path.join(localDir, '面试知识库'), existingArticles: articles,
+  addAsset: async (file, bytes) => {
+    const id = createHmac('sha256', settings.assetSecret).update(bytes).digest('hex').slice(0, 32);
+    assets[id] ||= { path: file, mime: mime(file), size: bytes.length };
+    return id;
+  },
+});
+articles.push(...prep.articles);
+sources.push({ id: 'preparation', name: '我的面试知识库', author: '个人备考整理', license: '个人学习材料', date: prep.preparation.updated });
+await fs.writeFile(path.join(localDir, 'preparation-source-checksums.json'), JSON.stringify(prep.checksums));
+await fs.writeFile(path.join(localDir, '面试知识库/维护/工作台链接索引.json'), JSON.stringify({
+  entry: 'https://zfaye-b101.github.io/product-learning/#/prep',
+  items: prep.preparation.items.map(item => ({ id: item.id, group: item.group, question: item.question, detail: item.detail,
+    url: `https://zfaye-b101.github.io/product-learning/#/prep/${item.id}`,
+    related: item.related, readings: item.readings.map(r => ({ section: r.section, url: `https://zfaye-b101.github.io/product-learning/#/prep/${item.id}?${new URLSearchParams({ref:r.id,refSection:r.section})}` })),
+  })),
+}, null, 2));
 const library = {
+  preparation: prep.preparation,
   version: 1, builtAt: new Date().toISOString(), articles, originals, curriculum, interview: importedInterview.interview, roadmap, priorities:buildPrimaryPriorities(articles), knowledge: buildQuestionKnowledge(articles, roadmap.core),
   sources: sources.map(({ dir, ...s }) => ({ ...s, count: articles.filter(a => a.source === s.id).length })),
   assets: Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, { mime: asset.mime, size: asset.size }])),

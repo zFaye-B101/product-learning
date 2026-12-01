@@ -3,6 +3,7 @@ import './roadmap.css';
 import './questions.css';
 import './originals.css';
 import './interview-manual.css';
+import './preparation.css';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
@@ -15,6 +16,8 @@ import { homeMarkup, practiceMarkup, knowledgeMarkup, exerciseMarkup, knowledgeC
 import { priorityIds } from './priorities.js';
 import { originalsMarkup, originalPageMarkup, originalHref, originalFileIndex } from './originals.js';
 import { isInterviewManual, parseInterviewManual, manualBodyMarkup, manualTocMarkup } from './interview-manual.js';
+import { preparationIndexMarkup, preparationQuestionMarkup, preparationHref, withoutReference } from './preparation.js';
+import { createReferencePanel } from './reference-panel.js';
 
 const icons = {
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4zM13 7a3 3 0 0 1 3-3h5v14h-5a3 3 0 0 0-3 3"/>',
@@ -45,6 +48,7 @@ const app = document.querySelector('#app');
 let library, vault, vaultKey, progress = emptyProgress(), articleMap = new Map(), searchWorker;
 let route = {}, results = [], visibleCount = 40, searchId = 0, currentArticle, imageObserver, diagramObserver;
 let saveQueue = Promise.resolve(), noteTimer, stageNoteTimer, questionNoteTimer, scrollTimer, isPreview = false, progressWritable = true;
+let referencePanel, previousBase = '';
 const assetUrls = new Map();
 const record = id => progress.records[id] || { status: 'new', saved: false, note: '', scroll: 0, updatedAt: 0 };
 const storageKey = () => isPreview ? 'pm-learning-preview-v1' : `pm-learning-${vault.id}`;
@@ -108,7 +112,8 @@ function saveProgress() {
       if (!progressWritable) throw new Error('请先导出当前进度。');
       const value = isPreview ? snapshot : toBase64(await encryptBytes(vaultKey, new TextEncoder().encode(snapshot), `progress:${vault.id}`));
       localStorage.setItem(storageKey(), value);
-    } catch { toast('浏览器未能保存进度，请到设置导出备份。'); }
+      return true;
+    } catch { toast('浏览器未能保存进度，请到设置导出备份。'); return false; }
   });
   return saveQueue;
 }
@@ -118,7 +123,7 @@ function updateRecord(id, changes) {
 }
 function updateRouteRecord(field, id, changes) {
   progress[field][id] = { state: 'todo', note: '', ...progress[field][id], ...changes, updatedAt: Date.now() };
-  progress.updatedAt = Date.now(); saveProgress(); updateSidebarProgress();
+  progress.updatedAt = Date.now(); const saved = saveProgress(); updateSidebarProgress(); return saved;
 }
 function saveStageNotes() {
   clearTimeout(stageNoteTimer);
@@ -130,12 +135,13 @@ function saveQuestionNote() {
   clearTimeout(questionNoteTimer);
   const field = document.querySelector('[data-question-note]');
   if (field && field.value !== (progress.practice[field.dataset.questionNote]?.note || '')) updateRouteRecord('practice', field.dataset.questionNote, { note: field.value });
+  return saveQueue;
 }
 async function enterLibrary() {
   articleMap = new Map(library.articles.map(a => [a.id, a]));
   await loadProgress();
   searchWorker = new Worker(new URL('./search-worker.js', import.meta.url), { type: 'module' });
-  searchWorker.postMessage({ type: 'init', data: library.articles.map(({ markdown, originalMarkdown, answerMarkdown, sourcePath, origin, ...a }) => a) });
+  searchWorker.postMessage({ type: 'init', data: library.articles.map(({ markdown, originalMarkdown, privateOriginalMarkdown, answerMarkdown, sourcePath, origin, ...a }) => a) });
   searchWorker.onmessage = ({ data }) => {
     if (data.type === 'results' && data.id === searchId && route.page === 'library') {
       results = data.results; renderSearchResults();
@@ -144,7 +150,7 @@ async function enterLibrary() {
   app.innerHTML = `<div class="app-shell"><button class="sidebar-shade" aria-label="关闭导航"></button><aside class="sidebar" aria-label="主导航">
     <a class="brand" href="#/home">${icon('book')}<span>产品学习手册<small>你的产品成长笔记</small></span></a>
     <nav class="primary-nav">
-      ${nav('home','target','开始练题')}${nav('practice','case','题目训练')}${nav('materials','book','AI 主教材')}${nav('originals','book','原始资料')}${nav('knowledge','grid','知识关联')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
+      ${nav('home','target','开始练题')}${nav('prep','case','面试工作台')}${nav('practice','case','题目训练')}${nav('materials','book','AI 主教材')}${nav('originals','book','原始资料')}${nav('knowledge','grid','知识关联')}${nav('library','grid','完整资料库')}${nav('workspace','case','项目与复盘')}
       <div class="nav-label">我的空间</div>
       ${nav('schedule','route','两周时间安排')}${nav('saved','bookmark','我的收藏')}${nav('progress','chart','学习进度')}${nav('settings','settings','设置与备份')}
     </nav><div class="sidebar-bottom"><div id="sidebar-progress"></div><button class="lock-button" data-action="lock">${icon('lock')} ${isPreview ? '查看解锁入口' : '锁定学习空间'}</button></div>
@@ -161,6 +167,11 @@ async function enterLibrary() {
     else location.hash=`/library?${params}`;
   };
   app.addEventListener('submit', event => {
+    if (event.target.matches('[data-prep-search]')) {
+      event.preventDefault(); const params = new URLSearchParams();
+      for (const [key, value] of new FormData(event.target)) if (value) params.set(key, value);
+      location.hash = `/prep${params.size ? `?${params}` : ''}`; return;
+    }
     if (event.target.matches('[data-original-search]')) {
       event.preventDefault(); const params = new URLSearchParams();
       const q = document.querySelector('#original-query').value.trim(), source = document.querySelector('#original-source').value;
@@ -192,13 +203,16 @@ async function enterLibrary() {
     if (event.target.matches('[data-stage-note]')) { clearTimeout(stageNoteTimer); stageNoteTimer = setTimeout(saveStageNotes, 450); }
     if (event.target.matches('[data-question-note]')) {
       document.querySelector('#draft-status').textContent = '正在保存草稿…'; clearTimeout(questionNoteTimer);
-      questionNoteTimer = setTimeout(() => { saveQuestionNote(); const status = document.querySelector('#draft-status'); if (status) status.textContent = '草稿已保存'; },450);
+      questionNoteTimer = setTimeout(async () => { const saved = await saveQuestionNote(); const status = document.querySelector('#draft-status'); if (status) status.textContent = saved ? '草稿已保存' : '保存失败，请导出备份'; },450);
     }
   });
   document.querySelector('.sidebar-shade').onclick = () => document.body.classList.remove('menu-open');
   window.addEventListener('hashchange', navigate);
   document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); document.querySelector('#global-query')?.focus(); } if (event.key === 'Escape') document.body.classList.remove('menu-open'); });
   window.addEventListener('scroll', trackScroll, { passive: true });
+  referencePanel = createReferencePanel({ host: document.querySelector('.app-shell'), articles: articleMap, library, getRoute: () => route, assetUrl, toast });
+  window.addEventListener('pagehide', saveCurrentNote);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveCurrentNote(); });
   updateSidebarProgress(); navigate();
 }
 function nav(url, glyph, title) { return `<a class="nav-link" href="#/${url}" data-nav="${url}">${icon(glyph)}<span>${title}</span></a>`; }
@@ -210,10 +224,13 @@ function updateSidebarProgress() {
 function parseRoute() {
   const [url, query] = (location.hash.slice(1) || '/home').split('?');
   const parts = url.split('/').filter(Boolean), params = new URLSearchParams(query || '');
-  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group','priority','at','mode','file'].map(key=>[key,params.get(key)||''])) };
+  return { page: parts[0] || 'home', id: parts[1], ...Object.fromEntries(['category','source','q','status','topic','role','track','stage','type','section','from','scope','concept','group','priority','at','mode','file','ref','refSection'].map(key=>[key,params.get(key)||''])) };
 }
 function navigate() {
   if (!library) return;
+  const nextBase = withoutReference(location.hash || '#/home');
+  if (previousBase === nextBase) { route = parseRoute(); referencePanel?.sync(); return; }
+  previousBase = nextBase;
   clearTimeout(noteTimer); saveCurrentNote(); currentArticle = null; imageObserver?.disconnect(); diagramObserver?.disconnect();
   route = parseRoute(); visibleCount = 40; document.body.classList.remove('menu-open');
   for (const link of document.querySelectorAll('[data-nav]')) link.classList.toggle('active', link.dataset.nav === (['plan','curriculum'].includes(route.page) ? 'schedule' : route.page === 'question' ? 'practice' : route.page === 'original' ? 'originals' : route.page));
@@ -221,6 +238,14 @@ function navigate() {
   const main = document.querySelector('#main-content'); main.className = route.page === 'read' ? `reading-main ${route.from ? 'with-question' : ''}` : route.page === 'question' ? 'question-main' : '';
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (route.page === 'home') setMain(homeMarkup(library, progress, articleMap));
+  else if (route.page === 'prep') {
+    main.className = 'preparation-main';
+    if (route.id) {
+      const item = library.preparation?.items.find(c => c.id === route.id);
+      if (item) { progress.lastPreparation = item.articleId; progress.updatedAt = Date.now(); saveProgress(); }
+      setMain(preparationQuestionMarkup(library.preparation, route.id, progress));
+    } else setMain(preparationIndexMarkup(library.preparation, progress, route));
+  }
   else if (route.page === 'schedule') setMain(scheduleMarkup(library, progress, articleMap));
   else if (route.page === 'materials') setMain(materialsMarkup(library, articleMap));
   else if (route.page === 'originals') setMain(originalsMarkup(library, route, visibleCount));
@@ -238,6 +263,7 @@ function navigate() {
   else if (route.page === 'settings') renderSettings();
   else main.innerHTML = empty('页面没有找到', '可以从学习路线重新开始。', '#/home', '回到学习路线');
   document.title = route.page === 'original' ? `${library.originals?.find(d=>d.id===route.id)?.title || '原始资料'} · 产品学习手册` : ['read','question'].includes(route.page) ? `${articleMap.get(route.id)?.title || '阅读'} · 产品学习手册` : '产品学习手册';
+  referencePanel?.sync();
 }
 const setMain = html => { document.querySelector('#main-content').innerHTML = html; };
 const empty = (title, body, href, label) => `<div class="empty-state">${icon('book')}<h2>${esc(title)}</h2><p>${esc(body)}</p>${href ? `<a class="button secondary" href="${href}">${esc(label)}</a>` : ''}</div>`;
@@ -302,7 +328,7 @@ function highlight(text,query) {
 }
 function articleRow(a, snippet = a.summary, query = '') {
   const r = record(a.id);
-  return `<article class="article-row"><div class="article-kind ${a.track}">${icon(a.category==='interview'?'case':a.track==='pm'?'target':'ai')}</div><a class="article-row-content" href="#/${a.contentType==='question'?'question':'read'}/${a.id}"><div class="article-row-top"><span class="content-type">${typeLabels[a.contentType] || '资料'}</span><span class="topic">${esc(a.topic)}</span>${a.isIndex?'<span class="index-label">目录</span>':''}<span class="read-status ${r.status}">${r.status==='done'?'已完成':r.status==='reading'?'学习中':''}</span></div><h2>${highlight(a.title,query)}</h2><p>${highlight(snippet,query)}</p><div class="article-meta"><span>${esc(sourceName(a.source))}</span><span>约 ${a.minutes} 分钟</span></div></a><button class="icon-button save-article ${r.saved?'is-saved':''}" data-action="save" data-id="${a.id}" aria-label="${r.saved?'取消收藏':'收藏'}：${esc(a.title)}" aria-pressed="${r.saved}">${icon('bookmark')}</button></article>`;
+  return `<article class="article-row"><div class="article-kind ${a.track}">${icon(a.category==='interview'?'case':a.track==='pm'?'target':'ai')}</div><a class="article-row-content" href="${a.preparationId ? preparationHref(a.preparationId) : `#/${a.contentType==='question'?'question':'read'}/${a.id}`}"><div class="article-row-top"><span class="content-type">${typeLabels[a.contentType] || '资料'}</span><span class="topic">${esc(a.topic)}</span>${a.isIndex?'<span class="index-label">目录</span>':''}<span class="read-status ${r.status}">${r.status==='done'?'已完成':r.status==='reading'?'学习中':''}</span></div><h2>${highlight(a.title,query)}</h2><p>${highlight(snippet,query)}</p><div class="article-meta"><span>${esc(sourceName(a.source))}</span><span>约 ${a.minutes} 分钟</span></div></a><button class="icon-button save-article ${r.saved?'is-saved':''}" data-action="save" data-id="${a.id}" aria-label="${r.saved?'取消收藏':'收藏'}：${esc(a.title)}" aria-pressed="${r.saved}">${icon('bookmark')}</button></article>`;
 }
 function renderSearchResults() {
   const filtered = results.filter(r=>!route.status || record(r.id).status===route.status);
@@ -466,6 +492,7 @@ async function importBackup(event) {
   event.target.value='';
 }
 async function onClick(event) {
+  if (referencePanel?.handleClick(event)) return;
   const filter=event.target.closest('[data-category]');if(filter)return changeFilter('category',filter.dataset.category);
   const toc=event.target.closest('[data-scroll]');if(toc){
     event.preventDefault();const navigation=toc.closest('.manual-toc'), target=document.getElementById(toc.dataset.scroll);
@@ -480,6 +507,11 @@ async function onClick(event) {
   }
   const control=event.target.closest('[data-action]');if(!control)return;
   const {action,id}=control.dataset;
+  if(action==='copy-study-link') {
+    try { await navigator.clipboard.writeText(location.href); toast('链接已复制；打开后仍需原口令解锁。'); }
+    catch { toast('复制未成功，请复制浏览器地址栏中的链接。'); }
+    return;
+  }
   if(action==='menu')document.body.classList.toggle('menu-open');
   if(action==='more'){visibleCount+=40;renderSearchResults();}
   if(action==='more-questions'){visibleCount+=40;setMain(practiceMarkup(library,progress,articleMap,route,visibleCount));}
