@@ -176,6 +176,23 @@ if (await exists(projectSource.dir)) for (const file of await walk(projectSource
   aliases[pathKey] = id;
   articles.push({ id, pathKey, title: markdown.match(/^#\s+(.+)$/m)?.[1] || path.basename(file), markdown, file, kind: 'project', source: projectSource.id, sourcePath: path.relative(shared, file), origin: `${projectSource.url}/blob/main/${`${projectSource.repositoryPath}/${relative}`.split('/').map(encodeURIComponent).join('/')}`, category: 'practice', track: 'pm', topic: '个人项目与决策' });
 }
+const companyCourse = {
+  id: 'company-course', name: '怎样快速搞懂一家公司', author: '白杨（得到课程）',
+  license: '课程版权归原作者及得到所有；本站为个人学习用转录存档', date: '2026-12-02',
+  dir: path.join(shared, '找工作资料/产品经理/参考资料/得到-怎样快速搞懂一家公司'),
+};
+sources.push(companyCourse);
+if (await exists(companyCourse.dir)) for (const file of await walk(companyCourse.dir)) {
+  if (!file.endsWith('.md') || path.basename(file) === 'README.md') continue;
+  const original = await read(file);
+  const markdown = original.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '');
+  const relative = path.relative(companyCourse.dir, file).replaceAll(path.sep, '/');
+  const pathKey = `${companyCourse.id}/${relative}`, id = stableId(pathKey);
+  aliases[pathKey] = id;
+  const title = cleanText(markdown.match(/^#\s+(.+)$/m)?.[1] || path.basename(file, '.md'));
+  articles.push({ id, pathKey, title, markdown, file, source: companyCourse.id,
+    sourcePath: path.relative(shared, file), origin: '', category: 'pm', track: 'pm', topic: '公司研究方法', kind: 'reference' });
+}
 const bilingual=JSON.parse(await fs.readFile(path.join(privateDir,'bilingual-guides.json'),'utf8'));
 sources.push({id:'bilingual-guides',name:'英文参考 · 中英对照导读',author:'本站学习导读',license:'原创导读；外部原文与课程权益归原作者',date:'2026-11-29'});
 articles.push(...bilingualArticles(bilingual,stableId));
